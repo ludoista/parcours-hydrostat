@@ -13,7 +13,10 @@ public final class ParcoursClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		HydrostatParkourBridge.registerClientReceivers();
-		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> ParkourCameraController.reset());
+		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+			ParkourCameraController.reset();
+			ParkourClientInputController.resetTracking();
+		});
 
 		if (!verifyHandshake()) {
 			// Entrypoint execution order across mods is not guaranteed by Fabric Loader;

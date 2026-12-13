@@ -1,7 +1,6 @@
 package dev.ludoista.hydrostat.client.compat.bettercombat;
 
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.world.entity.Avatar;
 
 /**
@@ -33,11 +32,15 @@ public final class BetterCombatCompatBridge {
 		return current;
 	}
 
-	public static void sample(Avatar avatar, AvatarRenderState renderState, boolean enabled, BetterCombatSnapshot out) {
+	static void degradeToNoOp() {
+		instance = BetterCombatCompat.NO_OP;
+	}
+
+	public static void sample(Avatar avatar, boolean enabled, BetterCombatSnapshot out) {
 		if (!enabled) {
 			out.clear();
 			return;
 		}
-		get().sample(avatar, renderState, out);
+		get().sample(avatar, out);
 	}
 }

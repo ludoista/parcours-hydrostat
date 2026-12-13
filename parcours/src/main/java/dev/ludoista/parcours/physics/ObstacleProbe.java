@@ -415,14 +415,9 @@ public final class ObstacleProbe {
 		double feetY,
 		double obstacleTopY
 	) {
-		double top = sampleColumnTopY(level, pos, wx, feetY, wz, obstacleTopY + 0.20);
-		return !Double.isNaN(top) && top >= obstacleTopY - 0.35;
+		return VoxelColumnProbe.isSolidSurfaceAt(level, pos, wx, wz, feetY, obstacleTopY);
 	}
 
-	/**
-	 * Finds the highest solid collision top Y at {@code (wx, wz)} between {@code minY} and {@code searchCeilingY}.
-	 * Returns {@code Double.NaN} if no solid surface exists in that vertical band.
-	 */
 	private static double sampleColumnTopY(
 		BlockGetter level,
 		BlockPos.MutableBlockPos pos,
@@ -431,38 +426,7 @@ public final class ObstacleProbe {
 		double wz,
 		double searchCeilingY
 	) {
-		int bx = Mth.floor(wx);
-		int bz = Mth.floor(wz);
-		double localX = wx - bx;
-		double localZ = wz - bz;
-		int minBy = Mth.floor(minY);
-		int maxBy = Mth.floor(searchCeilingY);
-
-		double bestTopY = Double.NaN;
-		for (int by = maxBy; by >= minBy; by--) {
-			pos.set(bx, by, bz);
-			BlockState state = level.getBlockState(pos);
-			if (state.isAir()) {
-				continue;
-			}
-			VoxelShape shape = state.getCollisionShape(level, pos);
-			if (shape.isEmpty()) {
-				continue;
-			}
-			// Minecraft 26.3 AxisCycle order: Direction.Axis.Y -> d1 = localZ, d2 = localX
-			double localTop = shape.max(Direction.Axis.Y, localZ, localX);
-			if (localTop == Double.NEGATIVE_INFINITY) {
-				continue;
-			}
-			double worldTop = by + localTop;
-			if (worldTop >= minY - 0.05 && worldTop <= searchCeilingY + 0.05) {
-				if (Double.isNaN(bestTopY) || worldTop > bestTopY) {
-					bestTopY = worldTop;
-				}
-				break;
-			}
-		}
-		return bestTopY;
+		return VoxelColumnProbe.sampleColumnTopY(level, pos, wx, minY, wz, searchCeilingY);
 	}
 
 	private static boolean hasClearance(
@@ -475,9 +439,7 @@ public final class ObstacleProbe {
 		double rightZ,
 		double requiredHeight
 	) {
-		return isVerticalBandClear(level, pos, wx, surfaceY + 0.04, surfaceY + requiredHeight, wz)
-			&& isVerticalBandClear(level, pos, wx + rightX * 0.18, surfaceY + 0.04, surfaceY + requiredHeight, wz + rightZ * 0.18)
-			&& isVerticalBandClear(level, pos, wx - rightX * 0.18, surfaceY + 0.04, surfaceY + requiredHeight, wz - rightZ * 0.18);
+		return VoxelColumnProbe.hasClearance(level, pos, wx, surfaceY, wz, rightX, rightZ, requiredHeight);
 	}
 
 	private static boolean isVerticalBandClear(
@@ -488,34 +450,6 @@ public final class ObstacleProbe {
 		double bandMaxY,
 		double wz
 	) {
-		int bx = Mth.floor(wx);
-		int bz = Mth.floor(wz);
-		double localX = wx - bx;
-		double localZ = wz - bz;
-		int minBy = Mth.floor(bandMinY);
-		int maxBy = Mth.floor(bandMaxY);
-
-		for (int by = minBy; by <= maxBy; by++) {
-			pos.set(bx, by, bz);
-			BlockState state = level.getBlockState(pos);
-			if (state.isAir()) {
-				continue;
-			}
-			VoxelShape shape = state.getCollisionShape(level, pos);
-			if (shape.isEmpty()) {
-				continue;
-			}
-			double localMin = shape.min(Direction.Axis.Y, localZ, localX);
-			double localMax = shape.max(Direction.Axis.Y, localZ, localX);
-			if (localMin == Double.POSITIVE_INFINITY || localMax == Double.NEGATIVE_INFINITY) {
-				continue;
-			}
-			double worldMin = by + localMin;
-			double worldMax = by + localMax;
-			if (worldMax > bandMinY && worldMin < bandMaxY) {
-				return false;
-			}
-		}
-		return true;
+		return VoxelColumnProbe.isVerticalBandClear(level, pos, wx, bandMinY, bandMaxY, wz);
 	}
 }

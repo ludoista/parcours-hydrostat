@@ -251,7 +251,7 @@ public final class HydrostatYaclScreenFactory {
 		return Option.<Boolean>createBuilder()
 			.name(Component.translatable("hydrostat.config.option." + key))
 			.description(OptionDescription.of(Component.translatable("hydrostat.config.option." + key + ".desc")))
-			.stateManager(StateManager.createInstant(defaultValue, getter, setter))
+			.stateManager(StateManager.createSimple(defaultValue, getter, setter))
 			.controller(TickBoxControllerBuilder::create)
 			.build();
 	}
@@ -268,7 +268,7 @@ public final class HydrostatYaclScreenFactory {
 		return Option.<Float>createBuilder()
 			.name(Component.translatable("hydrostat.config.option." + key))
 			.description(OptionDescription.of(Component.translatable("hydrostat.config.option." + key + ".desc")))
-			.stateManager(StateManager.createInstant(defaultValue, getter, setter))
+			.stateManager(StateManager.createSimple(defaultValue, getter, setter))
 			.controller(opt -> FloatSliderControllerBuilder.create(opt).range(min, max).step(step))
 			.build();
 	}

@@ -243,14 +243,16 @@ public final class VaultAction {
 		state.vaultEffortApplied = true;
 		state.vaultEffortEligible = false;
 		state.kongPushPending = false;
-		state.stepHeightTicks = 0;
-		state.tempStepHeight = 0.0f;
+		if (state.vaultStepConsumed || player.getY() >= state.obstacleTopY - 0.05) {
+			state.stepHeightTicks = 0;
+			state.tempStepHeight = 0.0f;
+		}
 
 		state.activeVaultType = VaultType.KONG;
 		state.lastVaultType = VaultType.KONG;
 		state.handSide = 0; // Bilateral Kong
 		state.flow = Math.min(1.0f, state.flow + FLOW_BONUS_KONG_EFFORT);
-		enterCompact(player, state, 4);
+		FlowMotor.enterCompact(player, state, 4);
 
 		double pushHoriz = computeKongPushHorizontalSpeed(state.kongObstacleDepth, state.kongLaunchFlow, true);
 		double popVy = computeKongPushVerticalSpeed(state.kongObstacleDepth, true);
@@ -265,6 +267,7 @@ public final class VaultAction {
 
 		state.preLandingHorizSpeed = pushHoriz;
 		state.airborneFromVault = true;
+		state.vaultAirTicks = 0;
 		state.moveValidationGraceTicks = Math.max(state.moveValidationGraceTicks, MOVE_VALIDATION_GRACE_TICKS);
 		state.kongEffortEventPending = true;
 		state.syncDirty = true;
@@ -324,17 +327,11 @@ public final class VaultAction {
 	}
 
 	private static void enterCompact(Player player, ParkourState state, int minTicks) {
-		if (state.posture != Posture.COMPACT) {
-			state.posture = Posture.COMPACT;
-			player.refreshDimensions();
-		}
-		state.compactMinTicks = Math.max(state.compactMinTicks, minTicks);
+		FlowMotor.enterCompact(player, state, minTicks);
 	}
 
 	private static void preserveSprint(Player player) {
-		if (!player.isSprinting() && player.getFoodData().getFoodLevel() > 6) {
-			player.setSprinting(true);
-		}
+		FlowMotor.preserveSprint(player);
 	}
 
 	private static double resolveGroundOrCoyoteVy(Player player, double currentVy, double obstacleTopY) {

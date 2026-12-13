@@ -11,11 +11,11 @@ import dev.ludoista.hydrostat.client.physics.FootGroundProbe;
 import dev.ludoista.hydrostat.client.physics.GroundedGaitChoreographer;
 import dev.ludoista.hydrostat.client.physics.HeldToolChoreographer;
 import dev.ludoista.hydrostat.client.physics.HurtReactionSolver;
+import dev.ludoista.hydrostat.client.physics.HydrostatMath;
 import dev.ludoista.hydrostat.client.physics.MuscleJoint;
 import dev.ludoista.hydrostat.client.physics.ParkourReactiveSolver;
 import dev.ludoista.hydrostat.client.physics.PoseInertializer;
 import dev.ludoista.hydrostat.client.physics.ProceduralFootStepper;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.core.BlockPos;
@@ -181,7 +181,19 @@ public final class HydrostatEntityState {
 	private boolean wasClimbTopStep;
 	private float climbHeadYawCompRad = 0.0f;
 	private float smoothClimbHeadYawRad = 0.0f;
-	private final BlockPos.MutableBlockPos climbCheckPos = new BlockPos.MutableBlockPos();
+	private final BlockPos.MutableBlockPos scratchBlockPos = new BlockPos.MutableBlockPos();
+	private float legIkOutXOff;
+	private float legIkOutYOff;
+	private float legIkOutZOff;
+	private float legIkOutXRot;
+	private float legIkOutZRot;
+	private float wallIkOutXRot;
+	private float wallIkOutZRot;
+	private float wallIkOutXOff;
+	private float wallIkOutZOff;
+	private double climbInterpX;
+	private double climbInterpY;
+	private double climbInterpZ;
 	private float groundedLegBlend = 0.0f;
 	private float airborneLegBlend = 0.0f;
 	private float proceduralArmBlend = 0.0f;
@@ -470,7 +482,15 @@ public final class HydrostatEntityState {
 	/**
 	 * Updates this entity's physical state at most once per real world render frame.
 	 */
-	public void update(Avatar avatar, AvatarRenderState renderState, long worldFrameId, float dt, float partialTick) {
+	public void update(
+		Avatar avatar,
+		AvatarRenderState renderState,
+		long worldFrameId,
+		float dt,
+		float partialTick,
+		boolean isLocalPlayer,
+		HitResult localHitResult
+	) {
 		if (this.lastSimulatedFrame == worldFrameId) {
 			return;
 		}
@@ -478,6 +498,7 @@ public final class HydrostatEntityState {
 		HydrostatConfig config = HydrostatConfig.get();
 		if (!config.enabled || config.globalIntensity <= 1.0e-4f) {
 			this.lastSimulatedFrame = worldFrameId;
+			this.hasHistory = false;
 			clearDeltas();
 			return;
 		}
@@ -530,8 +551,6 @@ public final class HydrostatEntityState {
 		// True 20-TPS tick velocity from Entity (xo/yo/zo -> getX/Y/Z) for LocalPlayer;
 		// for RemotePlayer in multiplayer, network position packets interpolate smoothly via renderState.x/y/z
 		// while xo/yo/zo can stall between packets, so we blend with interpolated frame velocity!
-		Minecraft mc = Minecraft.getInstance();
-		boolean isLocalPlayer = mc != null && avatar == mc.player;
 		boolean isMounted = renderState.isPassenger;
 		Entity vehicle = isMounted ? avatar.getVehicle() : null;
 		Entity velSource = vehicle != null ? vehicle : avatar;
@@ -796,50 +815,53 @@ public final class HydrostatEntityState {
 				}
 			}
 
-			// Clean cardinal-only wall normal (never diagonal or ambiguous): pick the single face with solid outside and open inside
+			// Clean cardinal-only wall normal fallback: only overrides when no closer raymarch hit exists and face opposes travel (score > 0)
 			double probeY = curY + 0.35;
-			float bestWallScore = -1.0f;
-			if (this.envProbe.isPointInsideSolid(avatar.level(), curX + 0.45, probeY, curZ)
-				&& !this.envProbe.isPointInsideSolid(avatar.level(), curX - 0.45, probeY, curZ)) {
-				float score = travelDirX;
-				if (score > bestWallScore) {
-					bestWallScore = score;
-					elytraWallHit = true;
-					elytraWallNx = -1.0f;
-					elytraWallNz = 0.0f;
-					elytraWallDist = 0.42f;
+			float bestWallScore = 0.0f;
+			boolean cardinalCanOverride = !elytraWallHit || 0.42f < elytraWallDist;
+			if (cardinalCanOverride) {
+				if (this.envProbe.isPointInsideSolid(avatar.level(), curX + 0.45, probeY, curZ)
+					&& !this.envProbe.isPointInsideSolid(avatar.level(), curX - 0.45, probeY, curZ)) {
+					float score = travelDirX;
+					if (score > bestWallScore) {
+						bestWallScore = score;
+						elytraWallHit = true;
+						elytraWallNx = -1.0f;
+						elytraWallNz = 0.0f;
+						elytraWallDist = 0.42f;
+					}
 				}
-			}
-			if (this.envProbe.isPointInsideSolid(avatar.level(), curX - 0.45, probeY, curZ)
-				&& !this.envProbe.isPointInsideSolid(avatar.level(), curX + 0.45, probeY, curZ)) {
-				float score = -travelDirX;
-				if (score > bestWallScore) {
-					bestWallScore = score;
-					elytraWallHit = true;
-					elytraWallNx = 1.0f;
-					elytraWallNz = 0.0f;
-					elytraWallDist = 0.42f;
+				if (this.envProbe.isPointInsideSolid(avatar.level(), curX - 0.45, probeY, curZ)
+					&& !this.envProbe.isPointInsideSolid(avatar.level(), curX + 0.45, probeY, curZ)) {
+					float score = -travelDirX;
+					if (score > bestWallScore) {
+						bestWallScore = score;
+						elytraWallHit = true;
+						elytraWallNx = 1.0f;
+						elytraWallNz = 0.0f;
+						elytraWallDist = 0.42f;
+					}
 				}
-			}
-			if (this.envProbe.isPointInsideSolid(avatar.level(), curX, probeY, curZ + 0.45)
-				&& !this.envProbe.isPointInsideSolid(avatar.level(), curX, probeY, curZ - 0.45)) {
-				float score = travelDirZ;
-				if (score > bestWallScore) {
-					bestWallScore = score;
-					elytraWallHit = true;
-					elytraWallNx = 0.0f;
-					elytraWallNz = -1.0f;
-					elytraWallDist = 0.42f;
+				if (this.envProbe.isPointInsideSolid(avatar.level(), curX, probeY, curZ + 0.45)
+					&& !this.envProbe.isPointInsideSolid(avatar.level(), curX, probeY, curZ - 0.45)) {
+					float score = travelDirZ;
+					if (score > bestWallScore) {
+						bestWallScore = score;
+						elytraWallHit = true;
+						elytraWallNx = 0.0f;
+						elytraWallNz = -1.0f;
+						elytraWallDist = 0.42f;
+					}
 				}
-			}
-			if (this.envProbe.isPointInsideSolid(avatar.level(), curX, probeY, curZ - 0.45)
-				&& !this.envProbe.isPointInsideSolid(avatar.level(), curX, probeY, curZ + 0.45)) {
-				float score = -travelDirZ;
-				if (score > bestWallScore) {
-					elytraWallHit = true;
-					elytraWallNx = 0.0f;
-					elytraWallNz = 1.0f;
-					elytraWallDist = 0.42f;
+				if (this.envProbe.isPointInsideSolid(avatar.level(), curX, probeY, curZ - 0.45)
+					&& !this.envProbe.isPointInsideSolid(avatar.level(), curX, probeY, curZ + 0.45)) {
+					float score = -travelDirZ;
+					if (score > bestWallScore) {
+						elytraWallHit = true;
+						elytraWallNx = 0.0f;
+						elytraWallNz = 1.0f;
+						elytraWallDist = 0.42f;
+					}
 				}
 			}
 		}
@@ -1110,11 +1132,11 @@ public final class HydrostatEntityState {
 			int curBx = Mth.floor(curX);
 			int curBz = Mth.floor(curZ);
 			boolean aboveStillClimbable = avatar.level()
-				.getBlockState(this.climbCheckPos.set(curBx, Mth.floor(curY + 1.05), curBz))
+				.getBlockState(this.scratchBlockPos.set(curBx, Mth.floor(curY + 1.05), curBz))
 				.is(BlockTags.CLIMBABLE);
 			if (!aboveStillClimbable) {
 				boolean belowStillClimbable = avatar.level()
-					.getBlockState(this.climbCheckPos.set(curBx, Mth.floor(curY - 0.55), curBz))
+					.getBlockState(this.scratchBlockPos.set(curBx, Mth.floor(curY - 0.55), curBz))
 					.is(BlockTags.CLIMBABLE);
 				boolean isSingleLadder = !belowStillClimbable;
 				// Probe dead-center of the backing block behind the climbable wall face
@@ -1278,7 +1300,7 @@ public final class HydrostatEntityState {
 		float armScale = config.armInertiaIntensity * g;
 
 		// Sample Better Combat + PAL per-bone ownership weights & attack metadata (zero allocation, NO_OP when absent)
-		BetterCombatCompatBridge.sample(avatar, renderState, config.betterCombatCompatEnabled, this.bcSnapshot);
+		BetterCombatCompatBridge.sample(avatar, config.betterCombatCompatEnabled, this.bcSnapshot);
 		this.bcRightArmWeight = smoothBcWeight(this.bcRightArmWeight, this.bcSnapshot.rightArmWeight, clampedDt);
 		this.bcLeftArmWeight = smoothBcWeight(this.bcLeftArmWeight, this.bcSnapshot.leftArmWeight, clampedDt);
 		this.bcBodyWeight = smoothBcWeight(this.bcBodyWeight, this.bcSnapshot.bodyWeight, clampedDt);
@@ -1434,15 +1456,7 @@ public final class HydrostatEntityState {
 
 		// 2A. GROUNDED GAIT CHOREOGRAPHY & PELVIS SOLVE (STRICTLY BEFORE LEG IK)
 		this.gaitChoreographer.evaluate(
-			this.footStepper.rightSwinging,
-			this.footStepper.rightSwingProgress,
-			this.footStepper.rightStepDeltaY,
-			this.footStepper.leftSwinging,
-			this.footStepper.leftSwingProgress,
-			this.footStepper.leftStepDeltaY,
-			this.footStepper.lastSteppedRight,
-			this.footStepper.rightJustPlanted,
-			this.footStepper.leftJustPlanted,
+			this.footStepper,
 			rightLocalFwdBlocks,
 			leftLocalFwdBlocks,
 			rightLocalRightBlocks,
@@ -1453,7 +1467,6 @@ public final class HydrostatEntityState {
 			gaitSprintBlend,
 			gb,
 			renderState.isCrouching,
-			this.footStepper.strafeRightInFront,
 			config.gaitSnappiness,
 			config.pelvisRecoilIntensity,
 			config.kneeTuckIntensity,
@@ -1530,50 +1543,37 @@ public final class HydrostatEntityState {
 			leftScoopLeadPx = -(0.85f + 0.65f * sprintPivotFactor) * Math.max(lSwingReach * 0.85f, lFrontPull) * moveScoopWeight;
 		}
 
-		float rightFootModelX = -rightLocalRightBlocks * BLOCKS_TO_MODEL_PX;
-		float rightFootModelZ = -rightLocalFwdBlocks * BLOCKS_TO_MODEL_PX;
-		float rightFootModelY = 24.0f - crouchModelYOffsetPx - rightRelUpBlocks * BLOCKS_TO_MODEL_PX;
-
-		float rDxPx = rightFootModelX - (-HIP_HALF_WIDTH_PX + effectiveHipShiftXPx);
-		float rDzPx = rightFootModelZ - crouchHipZPx;
-		// When crouching, project the upper leg joint far forward like a bent knee under the armpits,
-		// keep lateral hip tilt moderate (less splayed toward the hip), and let the shin angle back to the foot.
-		// When strafing or moving diagonally, expand lateral pivot & Z-rot reach so crossover steps stay crisp and fluid!
 		float latMoveRatio = horizSpeed > 0.34f ? clamp(Math.abs(localVelRight) / horizSpeed, 0.0f, 1.0f) : 0.0f;
 		float legXPivotShare = renderState.isCrouching ? 0.45f : Mth.lerp(latMoveRatio, 0.18f, 0.38f);
 		float maxLegXPivot = renderState.isCrouching ? MAX_LEG_X_PIVOT_PX : Mth.lerp(latMoveRatio, MAX_LEG_X_PIVOT_PX, 2.25f);
 		float maxLegZRotAsin = renderState.isCrouching ? 0.26f : Mth.lerp(latMoveRatio, 0.60f, 0.78f);
-		float rLegXOff = clamp(effectiveHipShiftXPx + rDxPx * legXPivotShare, -maxLegXPivot, maxLegXPivot);
-		float rBaseZOff = rDzPx < 0.0f ? (rDzPx * fwdPivotShare) : (rDzPx * backPivotShare);
-		float rLegZOff = renderState.isCrouching
-			? clamp(-MAX_VISUAL_OFFSET_PX + (rightFootModelZ - 2.0f) * 0.12f, -MAX_VISUAL_OFFSET_PX, -2.6f)
-			: clamp(rBaseZOff + rightScoopLeadPx - landingKneeFwdPx + this.gaitChoreographer.rightKneeTuckZPx, -maxLegZFwdPivot, maxLegZBackPivot);
-		float rRemX = rightFootModelX - (-HIP_HALF_WIDTH_PX + rLegXOff);
-		float rRemZ = rDzPx - rLegZOff;
-		// Cap asin input at 0.86 in walk and 0.92 (~67 deg) in sprint for expressive stride reach
 		float maxLegXRotAsin = Mth.lerp(sprintPivotFactor, 0.86f, 0.92f);
-		float rLegXRot = (float) Math.asin(clamp(rRemZ / LEG_LENGTH_PX, -maxLegXRotAsin, maxLegXRotAsin));
-		float rLegZRot = (float) -Math.asin(clamp(rRemX / LEG_LENGTH_PX, -maxLegZRotAsin, maxLegZRotAsin));
-		float rVertProj = LEG_LENGTH_PX * Mth.cos(rLegXRot) * Mth.cos(rLegZRot);
-		float rLegYOff = clamp((rightFootModelY - rVertProj) - 12.0f + this.gaitChoreographer.rightKneeTuckYPx, -MAX_VISUAL_OFFSET_PX, MAX_VISUAL_OFFSET_PX);
 
-		float leftFootModelX = -leftLocalRightBlocks * BLOCKS_TO_MODEL_PX;
-		float leftFootModelZ = -leftLocalFwdBlocks * BLOCKS_TO_MODEL_PX;
-		float leftFootModelY = 24.0f - crouchModelYOffsetPx - leftRelUpBlocks * BLOCKS_TO_MODEL_PX;
+		solveGroundedLegIk(
+			-HIP_HALF_WIDTH_PX, rightLocalRightBlocks, rightLocalFwdBlocks, rightRelUpBlocks,
+			crouchModelYOffsetPx, effectiveHipShiftXPx, crouchHipZPx, renderState.isCrouching,
+			legXPivotShare, maxLegXPivot, fwdPivotShare, backPivotShare,
+			rightScoopLeadPx, landingKneeFwdPx, this.gaitChoreographer.rightKneeTuckZPx, this.gaitChoreographer.rightKneeTuckYPx,
+			maxLegZFwdPivot, maxLegZBackPivot, maxLegXRotAsin, maxLegZRotAsin
+		);
+		float rLegXOff = this.legIkOutXOff;
+		float rLegYOff = this.legIkOutYOff;
+		float rLegZOff = this.legIkOutZOff;
+		float rLegXRot = this.legIkOutXRot;
+		float rLegZRot = this.legIkOutZRot;
 
-		float lDxPx = leftFootModelX - (HIP_HALF_WIDTH_PX + effectiveHipShiftXPx);
-		float lDzPx = leftFootModelZ - crouchHipZPx;
-		float lLegXOff = clamp(effectiveHipShiftXPx + lDxPx * legXPivotShare, -maxLegXPivot, maxLegXPivot);
-		float lBaseZOff = lDzPx < 0.0f ? (lDzPx * fwdPivotShare) : (lDzPx * backPivotShare);
-		float lLegZOff = renderState.isCrouching
-			? clamp(-MAX_VISUAL_OFFSET_PX + (leftFootModelZ - 2.0f) * 0.12f, -MAX_VISUAL_OFFSET_PX, -2.6f)
-			: clamp(lBaseZOff + leftScoopLeadPx - landingKneeFwdPx + this.gaitChoreographer.leftKneeTuckZPx, -maxLegZFwdPivot, maxLegZBackPivot);
-		float lRemX = leftFootModelX - (HIP_HALF_WIDTH_PX + lLegXOff);
-		float lRemZ = lDzPx - lLegZOff;
-		float lLegXRot = (float) Math.asin(clamp(lRemZ / LEG_LENGTH_PX, -maxLegXRotAsin, maxLegXRotAsin));
-		float lLegZRot = (float) -Math.asin(clamp(lRemX / LEG_LENGTH_PX, -maxLegZRotAsin, maxLegZRotAsin));
-		float lVertProj = LEG_LENGTH_PX * Mth.cos(lLegXRot) * Mth.cos(lLegZRot);
-		float lLegYOff = clamp((leftFootModelY - lVertProj) - 12.0f + this.gaitChoreographer.leftKneeTuckYPx, -MAX_VISUAL_OFFSET_PX, MAX_VISUAL_OFFSET_PX);
+		solveGroundedLegIk(
+			HIP_HALF_WIDTH_PX, leftLocalRightBlocks, leftLocalFwdBlocks, leftRelUpBlocks,
+			crouchModelYOffsetPx, effectiveHipShiftXPx, crouchHipZPx, renderState.isCrouching,
+			legXPivotShare, maxLegXPivot, fwdPivotShare, backPivotShare,
+			leftScoopLeadPx, landingKneeFwdPx, this.gaitChoreographer.leftKneeTuckZPx, this.gaitChoreographer.leftKneeTuckYPx,
+			maxLegZFwdPivot, maxLegZBackPivot, maxLegXRotAsin, maxLegZRotAsin
+		);
+		float lLegXOff = this.legIkOutXOff;
+		float lLegYOff = this.legIkOutYOff;
+		float lLegZOff = this.legIkOutZOff;
+		float lLegXRot = this.legIkOutXRot;
+		float lLegZRot = this.legIkOutZRot;
 
 		float airRightYTarget = 0.0f;
 		float airRightZTarget = 0.0f;
@@ -1617,29 +1617,17 @@ public final class HydrostatEntityState {
 			double safeLFootY = !Double.isNaN(baseFloorY) ? Math.max(this.climbLFootY, baseFloorY) : this.climbLFootY;
 			float maxFootDownY = (!Double.isNaN(baseFloorY) && (curY - baseFloorY) < 0.25) ? 0.0f : 1.5f;
 
-			// Project 3D world foot anchors into wall-facing climbing frame (forward, right, up) model pixels
-			float rfFwdPx = (float) ((this.climbRFootX - curX) * climbFwdX + (this.climbRFootZ - curZ) * climbFwdZ) * BLOCKS_TO_MODEL_PX;
-			float rfRightPx = (float) ((this.climbRFootX - curX) * climbRightX + (this.climbRFootZ - curZ) * climbRightZ) * BLOCKS_TO_MODEL_PX;
-			float rfUpPx = clamp((float) ((safeRFootY - curY) * BLOCKS_TO_MODEL_PX), -4.0f, 9.5f);
+			solveClimbLegIk(this.climbRFootX, safeRFootY, this.climbRFootZ, curX, curY, curZ, climbFwdX, climbFwdZ, climbRightX, climbRightZ, 1.0f, rStepArc, maxFootDownY);
+			float rZOff = this.legIkOutZOff;
+			float rXRot = this.legIkOutXRot;
+			float rZRot = this.legIkOutZRot;
+			float rYOff = this.legIkOutYOff;
 
-			float lfFwdPx = (float) ((this.climbLFootX - curX) * climbFwdX + (this.climbLFootZ - curZ) * climbFwdZ) * BLOCKS_TO_MODEL_PX;
-			float lfRightPx = (float) ((this.climbLFootX - curX) * climbRightX + (this.climbLFootZ - curZ) * climbRightZ) * BLOCKS_TO_MODEL_PX;
-			float lfUpPx = clamp((float) ((safeLFootY - curY) * BLOCKS_TO_MODEL_PX), -4.0f, 9.5f);
-
-			// Analytic reach from hip to 3D wall foothold (with brief outward clearance arc while stepping)
-			float rFootDx = clamp(-rfRightPx - (-HIP_HALF_WIDTH_PX), -6.5f, 6.5f);
-			float rFootDz = clamp(-rfFwdPx, -8.5f, 5.5f);
-			float rZOff = clamp(rFootDz * 0.35f - rfUpPx * 0.16f - rStepArc * 0.85f, -3.1f, 1.2f);
-			float rXRot = clamp((float) Math.asin(clamp((rFootDz - rZOff) / LEG_LENGTH_PX, -0.82f, 0.72f)) - rfUpPx * 0.055f - rStepArc * 0.22f, -1.02f, 0.48f);
-			float rZRot = clamp((float) -Math.asin(clamp(rFootDx / LEG_LENGTH_PX, -0.42f, 0.42f)) + 0.08f + rStepArc * 0.10f, -0.45f, 0.45f);
-			float rYOff = clamp(-rfUpPx * 0.48f - rStepArc * 0.90f, -3.4f, maxFootDownY);
-
-			float lFootDx = clamp(-lfRightPx - HIP_HALF_WIDTH_PX, -6.5f, 6.5f);
-			float lFootDz = clamp(-lfFwdPx, -8.5f, 5.5f);
-			float lZOff = clamp(lFootDz * 0.35f - lfUpPx * 0.16f - lStepArc * 0.85f, -3.1f, 1.2f);
-			float lXRot = clamp((float) Math.asin(clamp((lFootDz - lZOff) / LEG_LENGTH_PX, -0.82f, 0.72f)) - lfUpPx * 0.055f - lStepArc * 0.22f, -1.02f, 0.48f);
-			float lZRot = clamp((float) -Math.asin(clamp(lFootDx / LEG_LENGTH_PX, -0.42f, 0.42f)) - 0.08f - lStepArc * 0.10f, -0.45f, 0.45f);
-			float lYOff = clamp(-lfUpPx * 0.48f - lStepArc * 0.90f, -3.4f, maxFootDownY);
+			solveClimbLegIk(this.climbLFootX, safeLFootY, this.climbLFootZ, curX, curY, curZ, climbFwdX, climbFwdZ, climbRightX, climbRightZ, -1.0f, lStepArc, maxFootDownY);
+			float lZOff = this.legIkOutZOff;
+			float lXRot = this.legIkOutXRot;
+			float lZRot = this.legIkOutZRot;
+			float lYOff = this.legIkOutYOff;
 
 			// Open top ledge (tall mantle OR 1-block ladder step-up): alternate lead leg cleanly on each climb-out
 			if (stepUpBlend > 0.01f) {
@@ -2207,8 +2195,8 @@ public final class HydrostatEntityState {
 		float targetImpactWeight = 1.0f;
 		boolean targetingMob = false;
 		boolean targetingBlock = false;
-		if (isLocalPlayer && mc.hitResult != null) {
-			HitResult hr = mc.hitResult;
+		if (isLocalPlayer && localHitResult != null) {
+			HitResult hr = localHitResult;
 			if (hr.getType() == HitResult.Type.ENTITY && hr instanceof EntityHitResult entityHit && entityHit.getEntity() != null) {
 				targetingMob = true;
 				targetImpactWeight = 1.15f;
@@ -2232,8 +2220,8 @@ public final class HydrostatEntityState {
 				double pz = curZ + dirZ * dist;
 				if (this.envProbe.isPointInsideSolid(avatar.level(), px, py, pz)) {
 					targetingBlock = true;
-					this.climbCheckPos.set(Mth.floor(px), Mth.floor(py), Mth.floor(pz));
-					targetImpactWeight = computeBlockImpactWeight(avatar.level(), this.climbCheckPos);
+					this.scratchBlockPos.set(Mth.floor(px), Mth.floor(py), Mth.floor(pz));
+					targetImpactWeight = computeBlockImpactWeight(avatar.level(), this.scratchBlockPos);
 					break;
 				}
 			}
@@ -2257,7 +2245,7 @@ public final class HydrostatEntityState {
 			gaitWalkBlend, sprintFactor, idleWeight, toolGroundedActive,
 			this.simTime, this.gaitChoreographer.masterPhaseRad,
 			HeldToolChoreographer.isFishingActive(avatar),
-			renderState.mainArm, swingArm, swing, isNewSwing, swingType,
+			renderState.mainArm, swingArm, isNewSwing, swingType,
 			usingArm, activeUseAnim, activeUseTicks, targetImpactWeight, targetingMob, targetingBlock,
 			headRelPitchRad, headRelYawRad, clampedDt
 		);
@@ -2279,9 +2267,9 @@ public final class HydrostatEntityState {
 			itemTorsoPitch = clamp(itemTorsoPitch + this.toolChoreographer.torsoPitchBonus, -0.26f, 0.32f) * itemPoseScale;
 			itemTorsoYaw = clamp(itemTorsoYaw + this.toolChoreographer.torsoYawBonus, -0.36f, 0.36f) * itemPoseScale;
 			itemTorsoRoll = clamp(itemTorsoRoll + this.toolChoreographer.torsoRollBonus, -0.20f, 0.20f) * itemPoseScale;
-			torsoPitchTarget += itemTorsoPitch;
-			torsoYawTarget += itemTorsoYaw;
-			torsoRollTarget += itemTorsoRoll;
+			torsoPitchTarget += itemTorsoPitch * bcBodyFree;
+			torsoYawTarget += itemTorsoYaw * bcBodyFree;
+			torsoRollTarget += itemTorsoRoll * bcBodyFree;
 			squashTarget += this.toolChoreographer.torsoSquashBonus * itemPoseScale;
 			ctxTorsoZOffTarget += this.toolChoreographer.torsoZOffBonus * itemPoseScale;
 			headPitchTarget += this.toolChoreographer.headPitchBonus * itemPoseScale;
@@ -2337,8 +2325,8 @@ public final class HydrostatEntityState {
 			leftArmTargetXOff = Mth.lerp(ebL, leftArmTargetXOff, 0.0f);
 			leftArmTargetZOff = Mth.lerp(ebL, leftArmTargetZOff, 0.0f);
 
-			ctxTorsoRollTarget += this.elytraChoreographer.torsoRollRad * eb;
-			torsoYawTarget += this.elytraChoreographer.torsoYawRad * eb;
+			ctxTorsoRollTarget += this.elytraChoreographer.torsoRollRad * eb * bcBodyFree;
+			torsoYawTarget += this.elytraChoreographer.torsoYawRad * eb * bcBodyFree;
 			ctxTorsoYOffTarget += this.elytraChoreographer.torsoYOffPx * eb;
 			headPitchTarget += this.elytraChoreographer.headPitchRad * eb;
 			actionHeadRollTarget += this.elytraChoreographer.headRollRad * eb;
@@ -2637,10 +2625,10 @@ public final class HydrostatEntityState {
 					int sBx = Mth.floor(curX);
 					int sBy = Mth.floor(curY + 0.5);
 					int sBz = Mth.floor(curZ);
-					boolean sPosX = avatar.level().getBlockState(this.climbCheckPos.set(sBx + 1, sBy, sBz)).is(Blocks.SCAFFOLDING);
-					boolean sNegX = avatar.level().getBlockState(this.climbCheckPos.set(sBx - 1, sBy, sBz)).is(Blocks.SCAFFOLDING);
-					boolean sPosZ = avatar.level().getBlockState(this.climbCheckPos.set(sBx, sBy, sBz + 1)).is(Blocks.SCAFFOLDING);
-					boolean sNegZ = avatar.level().getBlockState(this.climbCheckPos.set(sBx, sBy, sBz - 1)).is(Blocks.SCAFFOLDING);
+					boolean sPosX = avatar.level().getBlockState(this.scratchBlockPos.set(sBx + 1, sBy, sBz)).is(Blocks.SCAFFOLDING);
+					boolean sNegX = avatar.level().getBlockState(this.scratchBlockPos.set(sBx - 1, sBy, sBz)).is(Blocks.SCAFFOLDING);
+					boolean sPosZ = avatar.level().getBlockState(this.scratchBlockPos.set(sBx, sBy, sBz + 1)).is(Blocks.SCAFFOLDING);
+					boolean sNegZ = avatar.level().getBlockState(this.scratchBlockPos.set(sBx, sBy, sBz - 1)).is(Blocks.SCAFFOLDING);
 
 					if (!sPosX && !sNegX && !sPosZ && !sNegZ) {
 						float pullWX = (float) ((sBx + 0.5) - curX);
@@ -2790,179 +2778,25 @@ public final class HydrostatEntityState {
 				}
 			}
 
-			float rightWallDistGate = this.rightWallAnchorActive ? 0.80f : 0.64f;
-			float wallSpeedGateR = this.rightWallAnchorActive ? 4.2f : 3.4f;
-			boolean wantRightWall = nonSwimWeight > 0.40f
-				&& this.climbBlend < 0.20f
-				&& rightEmptyFree
-				&& ((this.envProbe.hasRightWall && this.envProbe.rightWallDist < rightWallDistGate)
-					|| (this.envProbe.hasFrontWall && this.envProbe.frontWallDist < rightWallDistGate && horizSpeed < wallSpeedGateR));
+			rightWallBlend = solveWallHandIk(
+				true, nonSwimWeight, rightEmptyFree, horizSpeed, ctxScale,
+				curX, curY, curZ, forwardX, forwardZ, rightX, rightZ,
+				rightArmTargetXRot, rightArmTargetZRot, rightArmTargetXOff, rightArmTargetZOff
+			);
+			rightArmTargetXRot = this.wallIkOutXRot;
+			rightArmTargetZRot = this.wallIkOutZRot;
+			rightArmTargetXOff = this.wallIkOutXOff;
+			rightArmTargetZOff = this.wallIkOutZOff;
 
-			if (wantRightWall) {
-				boolean useFront = this.envProbe.hasFrontWall
-					&& horizSpeed < wallSpeedGateR
-					&& (!this.envProbe.hasRightWall || this.envProbe.frontWallDist < this.envProbe.rightWallDist + 0.08f);
-
-				double targetHitX = useFront ? this.envProbe.frontWallHitX : this.envProbe.rightWallHitX;
-				double targetHitY = useFront ? this.envProbe.frontWallHitY : this.envProbe.rightWallHitY;
-				double targetHitZ = useFront ? this.envProbe.frontWallHitZ : this.envProbe.rightWallHitZ;
-				float prox = useFront
-					? this.envProbe.frontWallProximity * (1.0f - clamp(horizSpeed / wallSpeedGateR, 0.0f, 1.0f))
-					: this.envProbe.rightWallProximity;
-
-				if (!this.rightWallAnchorActive) {
-					this.rightWallAnchorX = targetHitX;
-					this.rightWallAnchorY = targetHitY;
-					this.rightWallAnchorZ = targetHitZ;
-					this.rightWallAnchorActive = true;
-				} else {
-					double driftSq = sq(targetHitX - this.rightWallAnchorX) + sq(targetHitY - this.rightWallAnchorY) + sq(targetHitZ - this.rightWallAnchorZ);
-					if (driftSq > 0.34 * 0.34) {
-						this.rightWallAnchorX = targetHitX;
-						this.rightWallAnchorY = targetHitY;
-						this.rightWallAnchorZ = targetHitZ;
-					}
-				}
-
-				rightWallBlend = clamp(prox * ctxScale * nonSwimWeight, 0.0f, 1.0f);
-				float shWorldX = (float) (curX + rightX * (SHOULDER_X_PX / BLOCKS_TO_MODEL_PX));
-				float shWorldY = (float) (curY + SHOULDER_HEIGHT_BLOCKS);
-				float shWorldZ = (float) (curZ + rightZ * (SHOULDER_X_PX / BLOCKS_TO_MODEL_PX));
-
-				float dWX = (float) (this.rightWallAnchorX - shWorldX);
-				float dWY = (float) (this.rightWallAnchorY - shWorldY);
-				float dWZ = (float) (this.rightWallAnchorZ - shWorldZ);
-
-				float localFwdPx = (dWX * forwardX + dWZ * forwardZ) * BLOCKS_TO_MODEL_PX;
-				float localRightPx = (dWX * rightX + dWZ * rightZ) * BLOCKS_TO_MODEL_PX;
-				float localDownPx = -dWY * BLOCKS_TO_MODEL_PX;
-
-				float vx = -localRightPx;
-				float vy = localDownPx;
-				float vz = -localFwdPx;
-
-				if (useFront) {
-					// Sphere-plane non-clipping constraint for front wall: keep palm outside the wall face
-					// and slide the remaining rigid arm length tangentially along the wall (down/outward)
-					float safeFwdPx = clamp(localFwdPx - 1.85f, 1.4f, ARM_LENGTH_PX * 0.78f);
-					vz = -safeFwdPx;
-					float remSq = Math.max(4.0f, ARM_LENGTH_PX * ARM_LENGTH_PX - safeFwdPx * safeFwdPx);
-					float remLen = Mth.sqrt(remSq);
-					// Slide palm gently downward & outward along the wall face so forearm never pierces the block
-					vx = -remLen * 0.38f;
-					vy = remLen * 0.92f;
-				} else if (Math.abs(vx) < ARM_LENGTH_PX * 0.85f) {
-					float safeSide = Math.copySign(Math.max(1.4f, Math.abs(vx) - 1.6f), vx);
-					vx = safeSide;
-					float neededTangent = Mth.sqrt(Math.max(1.0f, ARM_LENGTH_PX * ARM_LENGTH_PX - vx * vx));
-					float curTangent = Mth.sqrt(vy * vy + vz * vz);
-					if (curTangent < neededTangent) {
-						vz = -neededTangent * 0.62f;
-						vy = neededTangent * 0.78f;
-					}
-				}
-
-				float len = Mth.sqrt(vx * vx + vy * vy + vz * vz);
-				if (len > 1.0e-3f) {
-					float ux = vx / len;
-					float uy = vy / len;
-					float uz = vz / len;
-					float ikXRot = (float) Math.asin(clamp(uz, -0.92f, 0.92f));
-					float ikZRot = clamp((float) Math.atan2(-ux, uy), -0.35f, 1.35f);
-					rightArmTargetXRot = Mth.lerp(rightWallBlend, rightArmTargetXRot, ikXRot);
-					rightArmTargetZRot = Mth.lerp(rightWallBlend, rightArmTargetZRot, ikZRot);
-					rightArmTargetXOff += (useFront ? 0.0f : -0.35f) * rightWallBlend;
-					// Pull shoulder slightly back from front wall instead of shoving it into the block
-					rightArmTargetZOff += (useFront ? 0.55f : -0.25f) * rightWallBlend;
-				}
-			} else {
-				this.rightWallAnchorActive = false;
-			}
-
-			float leftWallDistGate = this.leftWallAnchorActive ? 0.80f : 0.64f;
-			float wallSpeedGateL = this.leftWallAnchorActive ? 4.2f : 3.4f;
-			boolean wantLeftWall = nonSwimWeight > 0.40f
-				&& this.climbBlend < 0.20f
-				&& leftEmptyFree
-				&& ((this.envProbe.hasLeftWall && this.envProbe.leftWallDist < leftWallDistGate)
-					|| (this.envProbe.hasFrontWall && this.envProbe.frontWallDist < leftWallDistGate && horizSpeed < wallSpeedGateL));
-
-			if (wantLeftWall) {
-				boolean useFront = this.envProbe.hasFrontWall
-					&& horizSpeed < wallSpeedGateL
-					&& (!this.envProbe.hasLeftWall || this.envProbe.frontWallDist < this.envProbe.leftWallDist + 0.08f);
-
-				double targetHitX = useFront ? this.envProbe.frontWallHitX : this.envProbe.leftWallHitX;
-				double targetHitY = useFront ? this.envProbe.frontWallHitY : this.envProbe.leftWallHitY;
-				double targetHitZ = useFront ? this.envProbe.frontWallHitZ : this.envProbe.leftWallHitZ;
-				float prox = useFront
-					? this.envProbe.frontWallProximity * (1.0f - clamp(horizSpeed / wallSpeedGateL, 0.0f, 1.0f))
-					: this.envProbe.leftWallProximity;
-
-				if (!this.leftWallAnchorActive) {
-					this.leftWallAnchorX = targetHitX;
-					this.leftWallAnchorY = targetHitY;
-					this.leftWallAnchorZ = targetHitZ;
-					this.leftWallAnchorActive = true;
-				} else {
-					double driftSq = sq(targetHitX - this.leftWallAnchorX) + sq(targetHitY - this.leftWallAnchorY) + sq(targetHitZ - this.leftWallAnchorZ);
-					if (driftSq > 0.34 * 0.34) {
-						this.leftWallAnchorX = targetHitX;
-						this.leftWallAnchorY = targetHitY;
-						this.leftWallAnchorZ = targetHitZ;
-					}
-				}
-
-				leftWallBlend = clamp(prox * ctxScale * nonSwimWeight, 0.0f, 1.0f);
-				float shWorldX = (float) (curX - rightX * (SHOULDER_X_PX / BLOCKS_TO_MODEL_PX));
-				float shWorldY = (float) (curY + SHOULDER_HEIGHT_BLOCKS);
-				float shWorldZ = (float) (curZ - rightZ * (SHOULDER_X_PX / BLOCKS_TO_MODEL_PX));
-
-				float dWX = (float) (this.leftWallAnchorX - shWorldX);
-				float dWY = (float) (this.leftWallAnchorY - shWorldY);
-				float dWZ = (float) (this.leftWallAnchorZ - shWorldZ);
-
-				float localFwdPx = (dWX * forwardX + dWZ * forwardZ) * BLOCKS_TO_MODEL_PX;
-				float localRightPx = (dWX * rightX + dWZ * rightZ) * BLOCKS_TO_MODEL_PX;
-				float localDownPx = -dWY * BLOCKS_TO_MODEL_PX;
-
-				float vx = -localRightPx;
-				float vy = localDownPx;
-				float vz = -localFwdPx;
-
-				if (useFront) {
-					float safeFwdPx = clamp(localFwdPx - 1.85f, 1.4f, ARM_LENGTH_PX * 0.78f);
-					vz = -safeFwdPx;
-					float remSq = Math.max(4.0f, ARM_LENGTH_PX * ARM_LENGTH_PX - safeFwdPx * safeFwdPx);
-					float remLen = Mth.sqrt(remSq);
-					vx = remLen * 0.38f;
-					vy = remLen * 0.92f;
-				} else if (Math.abs(vx) < ARM_LENGTH_PX * 0.85f) {
-					float safeSide = Math.copySign(Math.max(1.4f, Math.abs(vx) - 1.6f), vx);
-					vx = safeSide;
-					float neededTangent = Mth.sqrt(Math.max(1.0f, ARM_LENGTH_PX * ARM_LENGTH_PX - vx * vx));
-					float curTangent = Mth.sqrt(vy * vy + vz * vz);
-					if (curTangent < neededTangent) {
-						vz = -neededTangent * 0.62f;
-						vy = neededTangent * 0.78f;
-					}
-				}
-
-				float len = Mth.sqrt(vx * vx + vy * vy + vz * vz);
-				if (len > 1.0e-3f) {
-					float ux = vx / len;
-					float uy = vy / len;
-					float uz = vz / len;
-					float ikXRot = (float) Math.asin(clamp(uz, -0.92f, 0.92f));
-					float ikZRot = clamp((float) Math.atan2(-ux, uy), -1.35f, 0.35f);
-					leftArmTargetXRot = Mth.lerp(leftWallBlend, leftArmTargetXRot, ikXRot);
-					leftArmTargetZRot = Mth.lerp(leftWallBlend, leftArmTargetZRot, ikZRot);
-					leftArmTargetXOff += (useFront ? 0.0f : 0.35f) * leftWallBlend;
-					leftArmTargetZOff += (useFront ? 0.55f : -0.25f) * leftWallBlend;
-				}
-			} else {
-				this.leftWallAnchorActive = false;
-			}
+			leftWallBlend = solveWallHandIk(
+				false, nonSwimWeight, leftEmptyFree, horizSpeed, ctxScale,
+				curX, curY, curZ, forwardX, forwardZ, rightX, rightZ,
+				leftArmTargetXRot, leftArmTargetZRot, leftArmTargetXOff, leftArmTargetZOff
+			);
+			leftArmTargetXRot = this.wallIkOutXRot;
+			leftArmTargetZRot = this.wallIkOutZRot;
+			leftArmTargetXOff = this.wallIkOutXOff;
+			leftArmTargetZOff = this.wallIkOutZOff;
 
 			if (nonSwimWeight > 0.40f && this.climbBlend < 0.20f && rightEmptyFree) {
 				projectArmOutOfBlocks(
@@ -2994,16 +2828,10 @@ public final class HydrostatEntityState {
 
 		// Reset direct phase-locked boat rowing outputs when not actively rowing a boat
 		if (!(isMounted && vehicle instanceof AbstractBoat)) {
-			this.boatRowRightBlend += (0.0f - this.boatRowRightBlend) * clamp(clampedDt * 12.0f, 0.0f, 1.0f);
-			this.boatRowLeftBlend += (0.0f - this.boatRowLeftBlend) * clamp(clampedDt * 12.0f, 0.0f, 1.0f);
-			if (this.boatRowRightBlend < 0.004f) {
-				this.boatRowRightBlend = 0.0f;
-			}
-			if (this.boatRowLeftBlend < 0.004f) {
-				this.boatRowLeftBlend = 0.0f;
-			}
-			this.boatRowTorsoPitch *= Math.max(this.boatRowRightBlend, this.boatRowLeftBlend);
-			this.boatRowTorsoYaw *= Math.max(this.boatRowRightBlend, this.boatRowLeftBlend);
+			this.boatRowRightBlend = HydrostatMath.expApproachSnapZero(this.boatRowRightBlend, 0.0f, 12.0f, clampedDt, 0.004f);
+			this.boatRowLeftBlend = HydrostatMath.expApproachSnapZero(this.boatRowLeftBlend, 0.0f, 12.0f, clampedDt, 0.004f);
+			this.boatRowTorsoPitch = HydrostatMath.expApproachSnapZero(this.boatRowTorsoPitch, 0.0f, 12.0f, clampedDt, 0.002f);
+			this.boatRowTorsoYaw = HydrostatMath.expApproachSnapZero(this.boatRowTorsoYaw, 0.0f, 12.0f, clampedDt, 0.002f);
 		}
 
 		// Mounted upper-body hydrostatic inertia (horses, boats, minecarts, camels, striders, etc.)
@@ -3073,8 +2901,8 @@ public final class HydrostatEntityState {
 					this.boatLastDipR = Mth.sin(-timeR);
 				}
 
-				float smoothR = this.boatRowRightBlend * this.boatRowRightBlend * (3.0f - 2.0f * this.boatRowRightBlend);
-				float smoothL = this.boatRowLeftBlend * this.boatRowLeftBlend * (3.0f - 2.0f * this.boatRowLeftBlend);
+				float smoothR = HydrostatMath.smooth01(this.boatRowRightBlend);
+				float smoothL = HydrostatMath.smooth01(this.boatRowLeftBlend);
 				float bR = smoothR * rightFreeWeight * (1.0f - mountLookBackRight);
 				float bL = smoothL * leftFreeWeight * (1.0f - mountLookBackLeft);
 
@@ -3156,8 +2984,8 @@ public final class HydrostatEntityState {
 				mountRightArmZ = (0.34f + 0.28f * dropExcite) * rightFreeWeight;
 				mountLeftArmZ = (-0.34f - 0.28f * dropExcite) * leftFreeWeight;
 				// Seat player slightly further back (+Z) and slightly higher (-Y) inside the minecart
-				ctxTorsoZOffTarget = Mth.lerp(mb, ctxTorsoZOffTarget, 1.55f);
-				ctxTorsoYOffTarget = Mth.lerp(mb, ctxTorsoYOffTarget, -1.25f);
+				ctxTorsoZOffTarget += 1.55f * mb;
+				ctxTorsoYOffTarget += -1.25f * mb;
 			} else {
 				// Generic rideables (camels, pigs, striders, happy ghasts, modded mounts)
 				float stride = vehicleOnGround ? smoothstep(1.2f, 6.0f, horizSpeed) : 0.0f;
@@ -4099,11 +3927,10 @@ public final class HydrostatEntityState {
 				this.climbRHandY = this.climbRHandTargetY;
 				this.climbRHandZ = this.climbRHandTargetZ;
 			} else {
-				float s = this.climbRHandProg * this.climbRHandProg * (3.0f - 2.0f * this.climbRHandProg);
-				float offWall = Mth.sin(this.climbRHandProg * Mth.PI) * 0.10f;
-				this.climbRHandX = Mth.lerp(s, this.climbRHandStartX, this.climbRHandTargetX) + this.climbWallNormalX * offWall;
-				this.climbRHandY = Mth.lerp(s, this.climbRHandStartY, this.climbRHandTargetY);
-				this.climbRHandZ = Mth.lerp(s, this.climbRHandStartZ, this.climbRHandTargetZ) + this.climbWallNormalZ * offWall;
+				interpClimbHold(this.climbRHandProg, this.climbRHandStartX, this.climbRHandStartY, this.climbRHandStartZ, this.climbRHandTargetX, this.climbRHandTargetY, this.climbRHandTargetZ);
+				this.climbRHandX = this.climbInterpX;
+				this.climbRHandY = this.climbInterpY;
+				this.climbRHandZ = this.climbInterpZ;
 			}
 		}
 		if (this.climbLHandStepping) {
@@ -4115,11 +3942,10 @@ public final class HydrostatEntityState {
 				this.climbLHandY = this.climbLHandTargetY;
 				this.climbLHandZ = this.climbLHandTargetZ;
 			} else {
-				float s = this.climbLHandProg * this.climbLHandProg * (3.0f - 2.0f * this.climbLHandProg);
-				float offWall = Mth.sin(this.climbLHandProg * Mth.PI) * 0.10f;
-				this.climbLHandX = Mth.lerp(s, this.climbLHandStartX, this.climbLHandTargetX) + this.climbWallNormalX * offWall;
-				this.climbLHandY = Mth.lerp(s, this.climbLHandStartY, this.climbLHandTargetY);
-				this.climbLHandZ = Mth.lerp(s, this.climbLHandStartZ, this.climbLHandTargetZ) + this.climbWallNormalZ * offWall;
+				interpClimbHold(this.climbLHandProg, this.climbLHandStartX, this.climbLHandStartY, this.climbLHandStartZ, this.climbLHandTargetX, this.climbLHandTargetY, this.climbLHandTargetZ);
+				this.climbLHandX = this.climbInterpX;
+				this.climbLHandY = this.climbInterpY;
+				this.climbLHandZ = this.climbInterpZ;
 			}
 		}
 		if (this.climbRFootStepping) {
@@ -4131,11 +3957,10 @@ public final class HydrostatEntityState {
 				this.climbRFootY = this.climbRFootTargetY;
 				this.climbRFootZ = this.climbRFootTargetZ;
 			} else {
-				float s = this.climbRFootProg * this.climbRFootProg * (3.0f - 2.0f * this.climbRFootProg);
-				float offWall = Mth.sin(this.climbRFootProg * Mth.PI) * 0.10f;
-				this.climbRFootX = Mth.lerp(s, this.climbRFootStartX, this.climbRFootTargetX) + this.climbWallNormalX * offWall;
-				this.climbRFootY = Mth.lerp(s, this.climbRFootStartY, this.climbRFootTargetY);
-				this.climbRFootZ = Mth.lerp(s, this.climbRFootStartZ, this.climbRFootTargetZ) + this.climbWallNormalZ * offWall;
+				interpClimbHold(this.climbRFootProg, this.climbRFootStartX, this.climbRFootStartY, this.climbRFootStartZ, this.climbRFootTargetX, this.climbRFootTargetY, this.climbRFootTargetZ);
+				this.climbRFootX = this.climbInterpX;
+				this.climbRFootY = this.climbInterpY;
+				this.climbRFootZ = this.climbInterpZ;
 			}
 		}
 		if (this.climbLFootStepping) {
@@ -4147,11 +3972,10 @@ public final class HydrostatEntityState {
 				this.climbLFootY = this.climbLFootTargetY;
 				this.climbLFootZ = this.climbLFootTargetZ;
 			} else {
-				float s = this.climbLFootProg * this.climbLFootProg * (3.0f - 2.0f * this.climbLFootProg);
-				float offWall = Mth.sin(this.climbLFootProg * Mth.PI) * 0.10f;
-				this.climbLFootX = Mth.lerp(s, this.climbLFootStartX, this.climbLFootTargetX) + this.climbWallNormalX * offWall;
-				this.climbLFootY = Mth.lerp(s, this.climbLFootStartY, this.climbLFootTargetY);
-				this.climbLFootZ = Mth.lerp(s, this.climbLFootStartZ, this.climbLFootTargetZ) + this.climbWallNormalZ * offWall;
+				interpClimbHold(this.climbLFootProg, this.climbLFootStartX, this.climbLFootStartY, this.climbLFootStartZ, this.climbLFootTargetX, this.climbLFootTargetY, this.climbLFootTargetZ);
+				this.climbLFootX = this.climbInterpX;
+				this.climbLFootY = this.climbInterpY;
+				this.climbLFootZ = this.climbInterpZ;
 			}
 		}
 
@@ -4236,9 +4060,9 @@ public final class HydrostatEntityState {
 			int bx = Mth.floor(minecart.getX());
 			int by = Mth.floor(minecart.getY());
 			int bz = Mth.floor(minecart.getZ());
-			BlockState railState = level.getBlockState(this.climbCheckPos.set(bx, by, bz));
+			BlockState railState = level.getBlockState(this.scratchBlockPos.set(bx, by, bz));
 			if (!(railState.getBlock() instanceof BaseRailBlock)) {
-				railState = level.getBlockState(this.climbCheckPos.set(bx, by - 1, bz));
+				railState = level.getBlockState(this.scratchBlockPos.set(bx, by - 1, bz));
 			}
 			if (railState.getBlock() instanceof BaseRailBlock railBlock) {
 				RailShape shape = railState.getValue(railBlock.getShapeProperty());
@@ -4544,6 +4368,221 @@ public final class HydrostatEntityState {
 		return v * v;
 	}
 
+	private void solveGroundedLegIk(
+		float hipXSignPx,
+		float localRightBlocks,
+		float localFwdBlocks,
+		float relUpBlocks,
+		float crouchModelYOffsetPx,
+		float effectiveHipShiftXPx,
+		float crouchHipZPx,
+		boolean isCrouching,
+		float legXPivotShare,
+		float maxLegXPivot,
+		float fwdPivotShare,
+		float backPivotShare,
+		float scoopLeadPx,
+		float landingKneeFwdPx,
+		float kneeTuckZPx,
+		float kneeTuckYPx,
+		float maxLegZFwdPivot,
+		float maxLegZBackPivot,
+		float maxLegXRotAsin,
+		float maxLegZRotAsin
+	) {
+		float footModelX = -localRightBlocks * BLOCKS_TO_MODEL_PX;
+		float footModelZ = -localFwdBlocks * BLOCKS_TO_MODEL_PX;
+		float footModelY = 24.0f - crouchModelYOffsetPx - relUpBlocks * BLOCKS_TO_MODEL_PX;
+
+		float dxPx = footModelX - (hipXSignPx + effectiveHipShiftXPx);
+		float dzPx = footModelZ - crouchHipZPx;
+		float legXOff = clamp(effectiveHipShiftXPx + dxPx * legXPivotShare, -maxLegXPivot, maxLegXPivot);
+		float baseZOff = dzPx < 0.0f ? (dzPx * fwdPivotShare) : (dzPx * backPivotShare);
+		float legZOff = isCrouching
+			? clamp(-MAX_VISUAL_OFFSET_PX + (footModelZ - 2.0f) * 0.12f, -MAX_VISUAL_OFFSET_PX, -2.6f)
+			: clamp(baseZOff + scoopLeadPx - landingKneeFwdPx + kneeTuckZPx, -maxLegZFwdPivot, maxLegZBackPivot);
+		float remX = footModelX - (hipXSignPx + legXOff);
+		float remZ = dzPx - legZOff;
+		float legXRot = (float) Math.asin(clamp(remZ / LEG_LENGTH_PX, -maxLegXRotAsin, maxLegXRotAsin));
+		float legZRot = (float) -Math.asin(clamp(remX / LEG_LENGTH_PX, -maxLegZRotAsin, maxLegZRotAsin));
+		float vertProj = LEG_LENGTH_PX * Mth.cos(legXRot) * Mth.cos(legZRot);
+		float legYOff = clamp((footModelY - vertProj) - 12.0f + kneeTuckYPx, -MAX_VISUAL_OFFSET_PX, MAX_VISUAL_OFFSET_PX);
+
+		this.legIkOutXOff = legXOff;
+		this.legIkOutYOff = legYOff;
+		this.legIkOutZOff = legZOff;
+		this.legIkOutXRot = legXRot;
+		this.legIkOutZRot = legZRot;
+	}
+
+	private void solveClimbLegIk(
+		double footX,
+		double safeFootY,
+		double footZ,
+		double curX,
+		double curY,
+		double curZ,
+		float climbFwdX,
+		float climbFwdZ,
+		float climbRightX,
+		float climbRightZ,
+		float sideSign,
+		float stepArc,
+		float maxFootDownY
+	) {
+		float fwdPx = (float) ((footX - curX) * climbFwdX + (footZ - curZ) * climbFwdZ) * BLOCKS_TO_MODEL_PX;
+		float rightPx = (float) ((footX - curX) * climbRightX + (footZ - curZ) * climbRightZ) * BLOCKS_TO_MODEL_PX;
+		float upPx = clamp((float) ((safeFootY - curY) * BLOCKS_TO_MODEL_PX), -4.0f, 9.5f);
+
+		float hipX = -sideSign * HIP_HALF_WIDTH_PX;
+		float footDx = clamp(-rightPx - hipX, -6.5f, 6.5f);
+		float footDz = clamp(-fwdPx, -8.5f, 5.5f);
+		float zOff = clamp(footDz * 0.35f - upPx * 0.16f - stepArc * 0.85f, -3.1f, 1.2f);
+		float xRot = clamp((float) Math.asin(clamp((footDz - zOff) / LEG_LENGTH_PX, -0.82f, 0.72f)) - upPx * 0.055f - stepArc * 0.22f, -1.02f, 0.48f);
+		float zRot = clamp((float) -Math.asin(clamp(footDx / LEG_LENGTH_PX, -0.42f, 0.42f)) + sideSign * (0.08f + stepArc * 0.10f), -0.45f, 0.45f);
+		float yOff = clamp(-upPx * 0.48f - stepArc * 0.90f, -3.4f, maxFootDownY);
+
+		this.legIkOutZOff = zOff;
+		this.legIkOutXRot = xRot;
+		this.legIkOutZRot = zRot;
+		this.legIkOutYOff = yOff;
+	}
+
+	private float solveWallHandIk(
+		boolean right,
+		float nonSwimWeight,
+		boolean emptyFree,
+		float horizSpeed,
+		float ctxScale,
+		double curX,
+		double curY,
+		double curZ,
+		float forwardX,
+		float forwardZ,
+		float rightX,
+		float rightZ,
+		float armTargetXRot,
+		float armTargetZRot,
+		float armTargetXOff,
+		float armTargetZOff
+	) {
+		this.wallIkOutXRot = armTargetXRot;
+		this.wallIkOutZRot = armTargetZRot;
+		this.wallIkOutXOff = armTargetXOff;
+		this.wallIkOutZOff = armTargetZOff;
+
+		boolean anchorActive = right ? this.rightWallAnchorActive : this.leftWallAnchorActive;
+		boolean hasSideWall = right ? this.envProbe.hasRightWall : this.envProbe.hasLeftWall;
+		float sideWallDist = right ? this.envProbe.rightWallDist : this.envProbe.leftWallDist;
+		float wallDistGate = anchorActive ? 0.80f : 0.64f;
+		float wallSpeedGate = anchorActive ? 4.2f : 3.4f;
+		boolean wantWall = nonSwimWeight > 0.40f
+			&& this.climbBlend < 0.20f
+			&& emptyFree
+			&& ((hasSideWall && sideWallDist < wallDistGate)
+				|| (this.envProbe.hasFrontWall && this.envProbe.frontWallDist < wallDistGate && horizSpeed < wallSpeedGate));
+
+		if (!wantWall) {
+			if (right) {
+				this.rightWallAnchorActive = false;
+			} else {
+				this.leftWallAnchorActive = false;
+			}
+			return 0.0f;
+		}
+
+		boolean useFront = this.envProbe.hasFrontWall
+			&& horizSpeed < wallSpeedGate
+			&& (!hasSideWall || this.envProbe.frontWallDist < sideWallDist + 0.08f);
+
+		double targetHitX = useFront ? this.envProbe.frontWallHitX : (right ? this.envProbe.rightWallHitX : this.envProbe.leftWallHitX);
+		double targetHitY = useFront ? this.envProbe.frontWallHitY : (right ? this.envProbe.rightWallHitY : this.envProbe.leftWallHitY);
+		double targetHitZ = useFront ? this.envProbe.frontWallHitZ : (right ? this.envProbe.rightWallHitZ : this.envProbe.leftWallHitZ);
+		float prox = useFront
+			? this.envProbe.frontWallProximity * (1.0f - clamp(horizSpeed / wallSpeedGate, 0.0f, 1.0f))
+			: (right ? this.envProbe.rightWallProximity : this.envProbe.leftWallProximity);
+
+		double anchorX = right ? this.rightWallAnchorX : this.leftWallAnchorX;
+		double anchorY = right ? this.rightWallAnchorY : this.leftWallAnchorY;
+		double anchorZ = right ? this.rightWallAnchorZ : this.leftWallAnchorZ;
+		if (!anchorActive || (sq(targetHitX - anchorX) + sq(targetHitY - anchorY) + sq(targetHitZ - anchorZ)) > 0.34 * 0.34) {
+			anchorX = targetHitX;
+			anchorY = targetHitY;
+			anchorZ = targetHitZ;
+			if (right) {
+				this.rightWallAnchorX = anchorX;
+				this.rightWallAnchorY = anchorY;
+				this.rightWallAnchorZ = anchorZ;
+				this.rightWallAnchorActive = true;
+			} else {
+				this.leftWallAnchorX = anchorX;
+				this.leftWallAnchorY = anchorY;
+				this.leftWallAnchorZ = anchorZ;
+				this.leftWallAnchorActive = true;
+			}
+		}
+
+		float sideSign = right ? 1.0f : -1.0f;
+		float wallBlend = clamp(prox * ctxScale * nonSwimWeight, 0.0f, 1.0f);
+		float shWorldX = (float) (curX + sideSign * rightX * (SHOULDER_X_PX / BLOCKS_TO_MODEL_PX));
+		float shWorldY = (float) (curY + SHOULDER_HEIGHT_BLOCKS);
+		float shWorldZ = (float) (curZ + sideSign * rightZ * (SHOULDER_X_PX / BLOCKS_TO_MODEL_PX));
+
+		float dWX = (float) (anchorX - shWorldX);
+		float dWY = (float) (anchorY - shWorldY);
+		float dWZ = (float) (anchorZ - shWorldZ);
+
+		float localFwdPx = (dWX * forwardX + dWZ * forwardZ) * BLOCKS_TO_MODEL_PX;
+		float localRightPx = (dWX * rightX + dWZ * rightZ) * BLOCKS_TO_MODEL_PX;
+		float localDownPx = -dWY * BLOCKS_TO_MODEL_PX;
+
+		float vx = -localRightPx;
+		float vy = localDownPx;
+		float vz = -localFwdPx;
+
+		if (useFront) {
+			float safeFwdPx = clamp(localFwdPx - 1.85f, 1.4f, ARM_LENGTH_PX * 0.78f);
+			vz = -safeFwdPx;
+			float remSq = Math.max(4.0f, ARM_LENGTH_PX * ARM_LENGTH_PX - safeFwdPx * safeFwdPx);
+			float remLen = Mth.sqrt(remSq);
+			vx = -sideSign * remLen * 0.38f;
+			vy = remLen * 0.92f;
+		} else if (Math.abs(vx) < ARM_LENGTH_PX * 0.85f) {
+			float safeSide = Math.copySign(Math.max(1.4f, Math.abs(vx) - 1.6f), vx);
+			vx = safeSide;
+			float neededTangent = Mth.sqrt(Math.max(1.0f, ARM_LENGTH_PX * ARM_LENGTH_PX - vx * vx));
+			float curTangent = Mth.sqrt(vy * vy + vz * vz);
+			if (curTangent < neededTangent) {
+				vz = -neededTangent * 0.62f;
+				vy = neededTangent * 0.78f;
+			}
+		}
+
+		float len = Mth.sqrt(vx * vx + vy * vy + vz * vz);
+		if (len > 1.0e-3f) {
+			float ux = vx / len;
+			float uy = vy / len;
+			float uz = vz / len;
+			float ikXRot = (float) Math.asin(clamp(uz, -0.92f, 0.92f));
+			float ikZRot = right
+				? clamp((float) Math.atan2(-ux, uy), -0.35f, 1.35f)
+				: clamp((float) Math.atan2(-ux, uy), -1.35f, 0.35f);
+			this.wallIkOutXRot = Mth.lerp(wallBlend, armTargetXRot, ikXRot);
+			this.wallIkOutZRot = Mth.lerp(wallBlend, armTargetZRot, ikZRot);
+			this.wallIkOutXOff = armTargetXOff + (useFront ? 0.0f : -sideSign * 0.35f) * wallBlend;
+			this.wallIkOutZOff = armTargetZOff + (useFront ? 0.55f : -0.25f) * wallBlend;
+		}
+		return wallBlend;
+	}
+
+	private void interpClimbHold(float prog, double startX, double startY, double startZ, double targetX, double targetY, double targetZ) {
+		float s = HydrostatMath.smooth01(prog);
+		float offWall = Mth.sin(prog * Mth.PI) * 0.10f;
+		this.climbInterpX = Mth.lerp(s, startX, targetX) + this.climbWallNormalX * offWall;
+		this.climbInterpY = Mth.lerp(s, startY, targetY);
+		this.climbInterpZ = Mth.lerp(s, startZ, targetZ) + this.climbWallNormalZ * offWall;
+	}
+
 	private static float safeSin(float rad) {
 		return Math.abs(rad) < ANGLE_EPSILON ? 0.0f : Mth.sin(rad);
 	}
@@ -4553,11 +4592,7 @@ public final class HydrostatEntityState {
 	}
 
 	private static float smoothstep(float edge0, float edge1, float x) {
-		if (Math.abs(edge1 - edge0) < 1.0e-5f) {
-			return x >= edge1 ? 1.0f : 0.0f;
-		}
-		float t = clamp((x - edge0) / (edge1 - edge0), 0.0f, 1.0f);
-		return t * t * (3.0f - 2.0f * t);
+		return HydrostatMath.smoothstep(edge0, edge1, x);
 	}
 
 	private static float smoothBcWeight(float current, float target, float dt) {
@@ -4574,9 +4609,6 @@ public final class HydrostatEntityState {
 	}
 
 	private static float clamp(float value, float min, float max) {
-		if (!Float.isFinite(value)) {
-			return 0.0f;
-		}
-		return value < min ? min : (value > max ? max : value);
+		return HydrostatMath.clampFiniteZero(value, min, max);
 	}
 }

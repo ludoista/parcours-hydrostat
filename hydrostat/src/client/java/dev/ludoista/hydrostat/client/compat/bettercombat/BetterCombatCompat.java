@@ -1,6 +1,5 @@
 package dev.ludoista.hydrostat.client.compat.bettercombat;
 
-import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.world.entity.Avatar;
 
 /**
@@ -10,23 +9,11 @@ import net.minecraft.world.entity.Avatar;
 public interface BetterCombatCompat {
 	String MOD_ID = "bettercombat";
 
-	BetterCombatCompat NO_OP = new BetterCombatCompat() {
-		@Override
-		public boolean isAvailable() {
-			return false;
-		}
-
-		@Override
-		public void sample(Avatar avatar, AvatarRenderState renderState, BetterCombatSnapshot out) {
-			out.clear();
-		}
-	};
-
-	boolean isAvailable();
+	BetterCombatCompat NO_OP = (avatar, out) -> out.clear();
 
 	/**
 	 * Populates {@code out} with the entity's current Better Combat bone weights, regime blends,
 	 * and attack metadata without allocating on the heap.
 	 */
-	void sample(Avatar avatar, AvatarRenderState renderState, BetterCombatSnapshot out);
+	void sample(Avatar avatar, BetterCombatSnapshot out);
 }

@@ -6,6 +6,7 @@
 	"client": [
 		"NeaConflictingAnimationMixin",
 		"NeaPlayerModelMixin",
+		"NeaPlayerModelTailMixin",
 		"NeaPlayerTransformerMixin"
 	],
 	"injectors": {

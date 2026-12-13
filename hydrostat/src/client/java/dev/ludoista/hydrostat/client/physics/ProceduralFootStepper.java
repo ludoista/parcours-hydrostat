@@ -333,7 +333,13 @@ public final class ProceduralFootStepper {
 		this.sneakOverhangWorldZ = 0.0f;
 		this.pullVaultUp = 0.0f;
 
-		if (!this.initialized || level == null) {
+		dt = HydrostatMath.sanitizeDt(dt, MuscleJoint.MAX_DT);
+
+		if (level == null) {
+			this.initialized = false;
+			return;
+		}
+		if (!this.initialized) {
 			reset(level, entityX, entityY, entityZ, bodyRotDeg);
 			return;
 		}
@@ -690,110 +696,13 @@ public final class ProceduralFootStepper {
 	 * within {@code maxRadius} of {@code (originX, originZ)}. Zero discrete jumps, zero heap allocations.
 	 */
 	private boolean findNearestSolidBlockLip(Level level, double originX, double entityY, double originZ, double maxRadius) {
-		if (level == null) {
+		if (!this.groundProbe.findNearestSolidBlockLip(level, originX, entityY, originZ, maxRadius, MAX_STEP_UP, MAX_STEP_DOWN)) {
 			return false;
 		}
-		int centerBx = Mth.floor(originX);
-		int centerBz = Mth.floor(originZ);
-		int baseBy = Mth.floor(entityY - 0.05);
-		double maxRadiusSq = maxRadius * maxRadius;
-		double bestDistSq = Double.POSITIVE_INFINITY;
-		boolean found = false;
-
-		for (int ox = -1; ox <= 1; ox++) {
-			int bx = centerBx + ox;
-			for (int oz = -1; oz <= 1; oz++) {
-				int bz = centerBz + oz;
-				for (int oy = 1; oy >= -1; oy--) {
-					int by = baseBy + oy;
-					this.edgePos.set(bx, by, bz);
-					BlockState state = level.getBlockState(this.edgePos);
-					if (state.isAir()) {
-						continue;
-					}
-					double topY;
-					double sMinX;
-					double sMaxX;
-					double sMinZ;
-					double sMaxZ;
-					if (state.is(Blocks.SCAFFOLDING)) {
-						double scaffTop = by + 1.0;
-						if (scaffTop <= entityY + 0.12 && scaffTop >= entityY - MAX_STEP_DOWN) {
-							topY = scaffTop;
-						} else if (state.getValue(ScaffoldingBlock.BOTTOM)
-							&& (by + 0.125) <= entityY + 0.15
-							&& (by + 0.125) >= entityY - MAX_STEP_DOWN) {
-							topY = by + 0.125;
-						} else {
-							continue;
-						}
-						sMinX = bx;
-						sMaxX = bx + 1.0;
-						sMinZ = bz;
-						sMaxZ = bz + 1.0;
-					} else {
-						VoxelShape shape = state.getCollisionShape(level, this.edgePos);
-						if (shape.isEmpty()) {
-							continue;
-						}
-						double shapeMaxY = shape.max(Direction.Axis.Y);
-						topY = by + shapeMaxY;
-						if (topY < entityY - MAX_STEP_DOWN || topY > entityY + MAX_STEP_UP) {
-							continue;
-						}
-						sMinX = bx + shape.min(Direction.Axis.X);
-						sMaxX = bx + shape.max(Direction.Axis.X);
-						sMinZ = bz + shape.min(Direction.Axis.Z);
-						sMaxZ = bz + shape.max(Direction.Axis.Z);
-					}
-
-					// Check that headroom above this block is not blocked by a solid full block directly above
-					this.edgePos.set(bx, by + 1, bz);
-					BlockState aboveState = level.getBlockState(this.edgePos);
-					if (!aboveState.isAir()
-						&& !aboveState.is(Blocks.SCAFFOLDING)
-						&& !aboveState.is(Blocks.POWDER_SNOW)
-						&& !aboveState.is(Blocks.COBWEB)
-						&& !aboveState.is(BlockTags.CLIMBABLE)) {
-						VoxelShape aboveShape = aboveState.getCollisionShape(level, this.edgePos);
-						if (!aboveShape.isEmpty() && (by + 1 + aboveShape.min(Direction.Axis.Y)) < topY + 0.35) {
-							continue;
-						}
-					}
-
-					double padX = Math.min(0.05, (sMaxX - sMinX) * 0.25);
-					double padZ = Math.min(0.05, (sMaxZ - sMinZ) * 0.25);
-
-					double cx = originX < (sMinX + padX) ? (sMinX + padX) : (originX > (sMaxX - padX) ? (sMaxX - padX) : originX);
-					double cz = originZ < (sMinZ + padZ) ? (sMinZ + padZ) : (originZ > (sMaxZ - padZ) ? (sMaxZ - padZ) : originZ);
-
-					double dx = cx - originX;
-					double dz = cz - originZ;
-					double distSq = dx * dx + dz * dz;
-					if (distSq <= maxRadiusSq && distSq < bestDistSq) {
-						double exactY = this.groundProbe.sampleGroundY(level, cx, entityY, cz, MAX_STEP_UP, MAX_STEP_DOWN);
-						if (!Double.isNaN(exactY)) {
-							bestDistSq = distSq;
-							this.foundEdgeX = cx;
-							this.foundEdgeY = exactY;
-							this.foundEdgeZ = cz;
-							found = true;
-							break;
-						}
-					}
-				}
-			}
-		}
-
-		// Also consider edges of walkable solid-collision entities (shulkers, boats, happy ghasts, etc.)
-		if (this.groundProbe.findClosestEntityPlatformPoint(originX, entityY, originZ, MAX_STEP_UP, MAX_STEP_DOWN, maxRadiusSq)
-			&& this.groundProbe.foundPlatDistSq < bestDistSq) {
-			this.foundEdgeX = this.groundProbe.foundPlatX;
-			this.foundEdgeY = this.groundProbe.foundPlatY;
-			this.foundEdgeZ = this.groundProbe.foundPlatZ;
-			found = true;
-		}
-		return found;
+		this.foundEdgeX = this.groundProbe.foundEdgeX;
+		this.foundEdgeY = this.groundProbe.foundEdgeY;
+		this.foundEdgeZ = this.groundProbe.foundEdgeZ;
+		return true;
 	}
 
 	private static float computeStrideAhead(float horizSpeed, float sprintBlend, boolean isCrouching, boolean isBraking) {
@@ -1137,7 +1046,8 @@ public final class ProceduralFootStepper {
 	}
 
 	private void advanceRightSwing(float horizSpeed, float sprintBlend, float gaitSnappiness, float forwardX, float forwardZ, float rightX, float rightZ, boolean isStrafing, float extraLiftBlocks, float dt) {
-		this.rightSwingProgress += dt / this.rightSwingDuration;
+		float safeDuration = this.rightSwingDuration > 1.0e-4f ? this.rightSwingDuration : 0.1f;
+		this.rightSwingProgress += dt / safeDuration;
 
 		if (this.rightSwingProgress >= 1.0f) {
 			this.rightSwingProgress = 1.0f;
@@ -1175,7 +1085,8 @@ public final class ProceduralFootStepper {
 	}
 
 	private void advanceLeftSwing(float horizSpeed, float sprintBlend, float gaitSnappiness, float forwardX, float forwardZ, float rightX, float rightZ, boolean isStrafing, float extraLiftBlocks, float dt) {
-		this.leftSwingProgress += dt / this.leftSwingDuration;
+		float safeDuration = this.leftSwingDuration > 1.0e-4f ? this.leftSwingDuration : 0.1f;
+		this.leftSwingProgress += dt / safeDuration;
 
 		if (this.leftSwingProgress >= 1.0f) {
 			this.leftSwingProgress = 1.0f;
@@ -1518,6 +1429,6 @@ public final class ProceduralFootStepper {
 	}
 
 	private static float clamp(float value, float min, float max) {
-		return value < min ? min : (value > max ? max : value);
+		return HydrostatMath.clampFiniteZero(value, min, max);
 	}
 }

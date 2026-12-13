@@ -20,7 +20,7 @@ public abstract class LevelExtractorMixin {
 		at = @At("HEAD")
 	)
 	private void hydrostat$beginWorldExtraction(DeltaTracker deltaTracker, Camera camera, float partialTick, CallbackInfo ci) {
-		HydrostatStateManager.beginWorldExtraction(deltaTracker);
+		HydrostatStateManager.beginWorldExtraction();
 	}
 
 	@Inject(

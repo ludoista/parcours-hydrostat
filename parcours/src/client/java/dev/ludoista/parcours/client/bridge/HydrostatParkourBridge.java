@@ -42,6 +42,21 @@ public final class HydrostatParkourBridge {
 	}
 
 	/**
+	 * Clears local parkour visual signals in Hydrostat when the local player is dead or in a bypassed state.
+	 */
+	public static void onLocalPlayerBypassed(LocalPlayer player, ParkourState state) {
+		HydrostatApi api = HydrostatProvider.get();
+		int id = player.getId();
+		api.submitFlowState(id, 0.0f, false);
+		clearWallHang(api, id);
+		clearVaultAnchor(api, id, state.handSide);
+		state.stepUpEventPending = false;
+		state.kongEffortEventPending = false;
+		state.kongPushOffEventPending = false;
+		state.wallKickEventPending = false;
+	}
+
+	/**
 	 * Pushes local player's live state into Hydrostat and first-person camera smoothing each tick.
 	 */
 	public static void onLocalPlayerTick(LocalPlayer player, ParkourState state) {
@@ -197,57 +212,58 @@ public final class HydrostatParkourBridge {
 		VaultType syncedType = VaultType.fromOrdinal(p.vaultTypeOrdinal());
 		CatState syncedCat = CatState.fromOrdinal(p.catStateOrdinal());
 		Entity entity = level.getEntity(p.entityId());
-		if (entity instanceof Player remotePlayer && remotePlayer != mc.player) {
-			ParkourState state = ((ParkourActor) remotePlayer).parcours$getState();
-			boolean wasVaulting = state.vaultActiveTicks > 0;
-			CatState prevCat = state.catState;
-			state.flow = p.flow();
-			Posture newPosture = p.compact() ? Posture.COMPACT : Posture.STANDING;
-			if (state.posture != newPosture) {
-				state.posture = newPosture;
-				remotePlayer.refreshDimensions();
+		if (!(entity instanceof Player remotePlayer) || remotePlayer == mc.player) {
+			return;
+		}
+		ParkourState state = ((ParkourActor) remotePlayer).parcours$getState();
+		boolean wasVaulting = state.vaultActiveTicks > 0;
+		CatState prevCat = state.catState;
+		state.flow = p.flow();
+		Posture newPosture = p.compact() ? Posture.COMPACT : Posture.STANDING;
+		if (state.posture != newPosture) {
+			state.posture = newPosture;
+			remotePlayer.refreshDimensions();
+		}
+		state.catState = syncedCat;
+		state.catImpactIntensity = p.catImpactIntensity();
+		state.catTraverseSpeed = syncedCat == CatState.HANGING ? p.catTraverseSpeed() : 0.0f;
+		state.catTraverseDistance = syncedCat == CatState.HANGING ? p.catTraverseDistance() : 0.0f;
+		if (syncedCat != CatState.NONE) {
+			state.ledgeAnchorX = p.anchorX();
+			state.ledgeAnchorY = p.anchorY();
+			state.ledgeAnchorZ = p.anchorZ();
+			state.ledgeTopY = p.obstacleTopY();
+			state.catWallNormalX = p.faceNormalX();
+			state.catWallNormalZ = p.faceNormalZ();
+			state.vaultActiveTicks = 0;
+			state.activeVaultType = VaultType.NONE;
+			if (syncedCat == CatState.HANGING && prevCat != CatState.HANGING) {
+				state.catLastSoundDistance = p.catTraverseDistance();
+				playCatContactSound(level, p.anchorX(), p.anchorY(), p.anchorZ(), p.catImpactIntensity());
+			} else if (syncedCat == CatState.HANGING
+				&& Math.abs(p.catTraverseSpeed()) > 0.20f
+				&& p.catTraverseDistance() - state.catLastSoundDistance >= TRAVERSE_SOUND_STRIDE_BLOCKS) {
+				state.catLastSoundDistance = p.catTraverseDistance();
+				state.catTraverseSoundAlt = !state.catTraverseSoundAlt;
+				playCatTraverseStepSound(level, p.anchorX(), p.anchorY(), p.anchorZ(), state.catTraverseSoundAlt);
 			}
-			state.catState = syncedCat;
-			state.catImpactIntensity = p.catImpactIntensity();
-			state.catTraverseSpeed = syncedCat == CatState.HANGING ? p.catTraverseSpeed() : 0.0f;
-			state.catTraverseDistance = syncedCat == CatState.HANGING ? p.catTraverseDistance() : 0.0f;
-			if (syncedCat != CatState.NONE) {
-				state.ledgeAnchorX = p.anchorX();
-				state.ledgeAnchorY = p.anchorY();
-				state.ledgeAnchorZ = p.anchorZ();
-				state.ledgeTopY = p.obstacleTopY();
-				state.catWallNormalX = p.faceNormalX();
-				state.catWallNormalZ = p.faceNormalZ();
-				state.vaultActiveTicks = 0;
-				state.activeVaultType = VaultType.NONE;
-				if (syncedCat == CatState.HANGING && prevCat != CatState.HANGING) {
-					state.catLastSoundDistance = p.catTraverseDistance();
-					playCatContactSound(level, p.anchorX(), p.anchorY(), p.anchorZ(), p.catImpactIntensity());
-				} else if (syncedCat == CatState.HANGING
-					&& Math.abs(p.catTraverseSpeed()) > 0.20f
-					&& p.catTraverseDistance() - state.catLastSoundDistance >= TRAVERSE_SOUND_STRIDE_BLOCKS) {
-					state.catLastSoundDistance = p.catTraverseDistance();
-					state.catTraverseSoundAlt = !state.catTraverseSoundAlt;
-					playCatTraverseStepSound(level, p.anchorX(), p.anchorY(), p.anchorZ(), state.catTraverseSoundAlt);
-				}
-			} else {
-				state.vaultActiveTicks = p.vaultActive() ? 7 : 0;
-				state.activeVaultType = p.vaultActive() ? syncedType : VaultType.NONE;
-				if (p.vaultActive() && syncedType != VaultType.NONE) {
-					state.lastVaultType = syncedType;
-				}
-				state.handSide = p.handSide();
-				state.anchorX = p.anchorX();
-				state.anchorY = p.anchorY();
-				state.anchorZ = p.anchorZ();
-				state.obstacleTopY = p.obstacleTopY();
-				state.passThrough = p.passThrough();
-				state.faceNormalX = p.faceNormalX();
-				state.faceNormalZ = p.faceNormalZ();
+		} else {
+			state.vaultActiveTicks = p.vaultActive() ? 7 : 0;
+			state.activeVaultType = p.vaultActive() ? syncedType : VaultType.NONE;
+			if (p.vaultActive() && syncedType != VaultType.NONE) {
+				state.lastVaultType = syncedType;
+			}
+			state.handSide = p.handSide();
+			state.anchorX = p.anchorX();
+			state.anchorY = p.anchorY();
+			state.anchorZ = p.anchorZ();
+			state.obstacleTopY = p.obstacleTopY();
+			state.passThrough = p.passThrough();
+			state.faceNormalX = p.faceNormalX();
+			state.faceNormalZ = p.faceNormalZ();
 
-				if (p.vaultActive() && !wasVaulting) {
-					playVaultContactSound(level, p.anchorX(), p.anchorY(), p.anchorZ());
-				}
+			if (p.vaultActive() && !wasVaulting) {
+				playVaultContactSound(level, p.anchorX(), p.anchorY(), p.anchorZ());
 			}
 		}
 

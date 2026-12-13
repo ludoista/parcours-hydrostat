@@ -1,6 +1,7 @@
 package dev.ludoista.hydrostat.client.compat.nea;
 
 import dev.ludoista.hydrostat.client.config.HydrostatConfig;
+import dev.ludoista.hydrostat.client.physics.HydrostatMath;
 import dev.ludoista.hydrostat.client.state.HydrostatEntityState;
 import dev.ludoista.hydrostat.client.state.HydrostatRenderStateAccess;
 import dev.ludoista.hydrostat.client.state.HydrostatStateManager;
@@ -64,10 +65,14 @@ public final class NeaCompatBridge {
 	}
 
 	/**
-	 * Returns {@code true} when Hydrostat is currently producing deltas for this entity, meaning NEA animations
-	 * that duplicate Hydrostat choreography must yield.
+	 * Returns {@code true} when Hydrostat is currently producing deltas for this world-rendered entity,
+	 * meaning NEA animations that duplicate Hydrostat choreography must yield.
 	 */
 	public static boolean isHydrostatDriving(int entityId) {
+		AvatarRenderState renderState = currentRenderState;
+		if (renderState == null || !((HydrostatRenderStateAccess) renderState).hydrostat$isWorldRender()) {
+			return false;
+		}
 		HydrostatConfig config = HydrostatConfig.get();
 		if (!config.enabled || config.globalIntensity <= 1.0e-4f) {
 			return false;
@@ -79,6 +84,15 @@ public final class NeaCompatBridge {
 	/** {@code PlayerModel#setupAnim} HEAD. */
 	public static void onSetupAnimHead(AvatarRenderState renderState) {
 		currentRenderState = renderState;
+		callActive = false;
+		callState = null;
+	}
+
+	/** {@code PlayerModel#setupAnim} TAIL: clear per-call render state to avoid retaining stale references. */
+	public static void onSetupAnimTail() {
+		currentRenderState = null;
+		callActive = false;
+		callState = null;
 	}
 
 	/** NEA {@code PlayerTransformer#updateModel} HEAD: snapshot the pre-NEA pose. */
@@ -194,7 +208,7 @@ public final class NeaCompatBridge {
 		float dt = HydrostatStateManager.getCurrentFrameDt();
 		handover.frame = frame;
 
-		float alpha = 1.0f - (float) Math.exp(-ARM_HANDOVER_RATE * dt);
+		float alpha = HydrostatMath.expAlpha(ARM_HANDOVER_RATE, dt);
 		handover.right = approach(handover.right, rightArmOverridden ? 1.0f : 0.0f, alpha);
 		handover.left = approach(handover.left, leftArmOverridden ? 1.0f : 0.0f, alpha);
 

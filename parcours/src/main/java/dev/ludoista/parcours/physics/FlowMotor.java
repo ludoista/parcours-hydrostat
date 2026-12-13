@@ -64,9 +64,14 @@ public final class FlowMotor {
 			state.compactMinTicks--;
 		}
 		if (state.stepHeightTicks > 0) {
-			state.stepHeightTicks--;
-			if (state.stepHeightTicks == 0) {
+			if (player.getY() >= state.obstacleTopY - 0.05) {
+				state.stepHeightTicks = 0;
 				state.tempStepHeight = 0.0f;
+			} else {
+				state.stepHeightTicks--;
+				if (state.stepHeightTicks == 0) {
+					state.tempStepHeight = 0.0f;
+				}
 			}
 		}
 		if (state.suppressJumpTicks > 0) {
@@ -203,6 +208,10 @@ public final class FlowMotor {
 
 		// Check if a vault stepUp just lifted the player onto the obstacle
 		VaultAction.onPostMoveStepCheck(player, state);
+		if (state.stepHeightTicks > 0 && player.getY() >= state.obstacleTopY - 0.05) {
+			state.stepHeightTicks = 0;
+			state.tempStepHeight = 0.0f;
+		}
 
 		boolean nowOnGround = player.onGround();
 
@@ -267,5 +276,26 @@ public final class FlowMotor {
 	public static boolean canStandUp(Player player) {
 		AABB standingBox = Posture.STANDING.dimensions.makeBoundingBox(player.position());
 		return player.level().noCollision(player, standingBox);
+	}
+
+	/**
+	 * Transitions the player into {@link Posture#COMPACT} for at least {@code minTicks},
+	 * refreshing dimensions only on actual posture change.
+	 */
+	public static void enterCompact(Player player, ParkourState state, int minTicks) {
+		if (state.posture != Posture.COMPACT) {
+			state.posture = Posture.COMPACT;
+			player.refreshDimensions();
+		}
+		state.compactMinTicks = Math.max(state.compactMinTicks, minTicks);
+	}
+
+	/**
+	 * Preserves sprinting across parkour maneuvers when food level permits.
+	 */
+	public static void preserveSprint(Player player) {
+		if (!player.isSprinting() && player.getFoodData().getFoodLevel() > 6) {
+			player.setSprinting(true);
+		}
 	}
 }

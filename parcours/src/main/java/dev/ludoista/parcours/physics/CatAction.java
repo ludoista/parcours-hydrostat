@@ -70,28 +70,15 @@ public final class CatAction {
 		float flow,
 		double[] outVel
 	) {
-		double fnLen = Math.hypot(faceNormalX, faceNormalZ);
-		double fnX = fnLen > 1.0e-5 ? faceNormalX / fnLen : 0.0;
-		double fnZ = fnLen > 1.0e-5 ? faceNormalZ / fnLen : 1.0;
+		ParkourMath2D.normalizeOrDefault(faceNormalX, faceNormalZ, 0.0, 1.0, outVel);
+		double fnX = outVel[0];
+		double fnZ = outVel[1];
 
-		double lookLen = Math.hypot(lookX, lookZ);
-		double dirX = lookLen > 1.0e-5 ? lookX / lookLen : fnX;
-		double dirZ = lookLen > 1.0e-5 ? lookZ / lookLen : fnZ;
-
+		ParkourMath2D.normalizeOrDefault(lookX, lookZ, fnX, fnZ, outVel);
 		// Guarantee minimum separation away from origin wall along faceNormal so player never scrapes the wall
-		double outDot = dirX * fnX + dirZ * fnZ;
-		if (outDot < 0.35) {
-			dirX += fnX * (0.35 - outDot);
-			dirZ += fnZ * (0.35 - outDot);
-			double nLen = Math.hypot(dirX, dirZ);
-			if (nLen > 1.0e-5) {
-				dirX /= nLen;
-				dirZ /= nLen;
-			} else {
-				dirX = fnX;
-				dirZ = fnZ;
-			}
-		}
+		ParkourMath2D.clampOutwardDirection(outVel[0], outVel[1], fnX, fnZ, 0.35, outVel);
+		double dirX = outVel[0];
+		double dirZ = outVel[1];
 
 		float clampedFlow = Mth.clamp(flow, 0.0f, 1.0f);
 		double hSpeed = 0.50 + 0.06 * clampedFlow; // ~3.7-4.4 blocks across air drag
@@ -148,10 +135,9 @@ public final class CatAction {
 		float incomingHorizBps = Math.max(state.currentHorizontalSpeed, (float) (Math.hypot(vel.x, vel.z) * 20.0));
 		float impact = LedgeProbe.computeCatImpactIntensity(incomingHorizBps, vel.y, state.airborneFromVault);
 
+		resetCatTransientState(state);
 		state.catState = CatState.HANGING;
 		state.catRequireSpaceRelease = true;
-		state.catCornerTurning = false;
-		state.catCornerTicks = 0;
 		state.catIgnoreWallTicks = 0;
 		state.wallKickCount = 0;
 		state.lastWallKickNormalX = 0.0f;
@@ -167,20 +153,13 @@ public final class CatAction {
 		state.catWallNormalZ = res.faceNormalZ;
 		state.catImpactIntensity = impact;
 		state.catStandingClearance = res.hasStandingClearance;
-		state.catTraverseInput = 0.0f;
-		state.catTraverseSpeed = 0.0f;
 		state.catTraverseDistance = 0.0f;
 		state.catLastSoundDistance = 0.0f;
-		state.lastSentTraverseInput = 0.0f;
-		state.catTraverseSyncTicks = 0;
 
 		// Elastic vertical absorption for Cat Leap (0.10..0.30 blocks damped over 2-3 ticks)
 		if (impact > 0.15f) {
 			state.catElasticDropOffset = 0.10f + 0.20f * impact;
 			state.catElasticTicks = 3;
-		} else {
-			state.catElasticDropOffset = 0.0f;
-			state.catElasticTicks = 0;
 		}
 
 		// Clear any active vault/airborne state and absorb fall damage legitimately
@@ -190,8 +169,6 @@ public final class CatAction {
 		state.vaultAirTicks = 0;
 		state.kongPushPending = false;
 		state.vaultEffortEligible = false;
-		state.stepHeightTicks = 0;
-		state.tempStepHeight = 0.0f;
 		state.suppressJumpTicks = 2;
 		state.moveValidationGraceTicks = Math.max(state.moveValidationGraceTicks, 20);
 		state.catEngageEventPending = true;
@@ -209,28 +186,17 @@ public final class CatAction {
 		if (state.catState != CatState.HANGING || FlowMotor.isBypassed(player)) {
 			return false;
 		}
+		resetCatTransientState(state);
 		state.catState = CatState.CLIMBING;
 		state.catClimbTicks = CLIMB_UP_MAX_TICKS;
 		state.catClimbForwardIntent = holdingForward;
-		state.catCornerTurning = false;
-		state.catCornerTicks = 0;
-		state.catElasticDropOffset = 0.0f;
-		state.catElasticTicks = 0;
-		state.catTraverseInput = 0.0f;
-		state.catTraverseSpeed = 0.0f;
-		state.lastSentTraverseInput = 0.0f;
-		state.catTraverseSyncTicks = 0;
 
 		// Compact tuck for smooth top-out even into 1-block vents/windows
-		if (state.posture != Posture.COMPACT) {
-			state.posture = Posture.COMPACT;
-			player.refreshDimensions();
-		}
-		state.compactMinTicks = Math.max(state.compactMinTicks, 4);
+		FlowMotor.enterCompact(player, state, 4);
 
 		// Event-terminated maxUpStep to clear the lip cleanly without halting X/Z
 		state.obstacleTopY = state.ledgeTopY;
-		state.tempStepHeight = (float) Math.max(0.65, state.ledgeTopY - player.getY() + 0.14);
+		state.tempStepHeight = computeClimbStepHeight(player, state);
 		state.stepHeightTicks = 2;
 		state.suppressJumpTicks = 2;
 		state.moveValidationGraceTicks = Math.max(state.moveValidationGraceTicks, 16);
@@ -265,20 +231,9 @@ public final class CatAction {
 		state.catIgnoreBlockX = Mth.floor(state.ledgeAnchorX);
 		state.catIgnoreBlockZ = Mth.floor(state.ledgeAnchorZ);
 
+		resetCatTransientState(state);
 		state.catState = CatState.NONE;
-		state.catClimbTicks = 0;
-		state.catCornerTurning = false;
-		state.catCornerTicks = 0;
-		state.catElasticDropOffset = 0.0f;
-		state.catElasticTicks = 0;
-		state.catRequireSpaceRelease = false;
 		state.catCooldownTicks = CAT_TO_CAT_COOLDOWN_TICKS;
-		state.catTraverseInput = 0.0f;
-		state.catTraverseSpeed = 0.0f;
-		state.lastSentTraverseInput = 0.0f;
-		state.catTraverseSyncTicks = 0;
-		state.stepHeightTicks = 0;
-		state.tempStepHeight = 0.0f;
 		state.wallKickCount = 0;
 		state.lastWallKickNormalX = 0.0f;
 		state.lastWallKickNormalZ = 0.0f;
@@ -300,20 +255,9 @@ public final class CatAction {
 		if (state.catState == CatState.NONE) {
 			return;
 		}
+		resetCatTransientState(state);
 		state.catState = CatState.NONE;
-		state.catClimbTicks = 0;
-		state.catCornerTurning = false;
-		state.catCornerTicks = 0;
-		state.catElasticDropOffset = 0.0f;
-		state.catElasticTicks = 0;
-		state.catRequireSpaceRelease = false;
 		state.catCooldownTicks = CAT_RELEASE_COOLDOWN_TICKS;
-		state.catTraverseInput = 0.0f;
-		state.catTraverseSpeed = 0.0f;
-		state.lastSentTraverseInput = 0.0f;
-		state.catTraverseSyncTicks = 0;
-		state.stepHeightTicks = 0;
-		state.tempStepHeight = 0.0f;
 		state.syncDirty = true;
 
 		if (pushAwayFromWall) {
@@ -365,7 +309,7 @@ public final class CatAction {
 			Vec3 vel = player.getDeltaMovement();
 			if (player.getY() < state.ledgeTopY - 0.08) {
 				// Refresh 1-tick step height while rising toward the lip (still shut off on arrival)
-				state.tempStepHeight = (float) Math.max(0.65, state.ledgeTopY - player.getY() + 0.14);
+				state.tempStepHeight = computeClimbStepHeight(player, state);
 				state.stepHeightTicks = Math.max(state.stepHeightTicks, 1);
 				player.setDeltaMovement(inwardX * 0.20, Math.max(vel.y, 0.30), inwardZ * 0.20);
 			} else {
@@ -394,11 +338,7 @@ public final class CatAction {
 
 		float input = state.catTraverseInput;
 		if (Math.abs(input) <= 0.05f) {
-			state.catTraverseSpeed = 0.0f;
-			state.catTraverseSyncTicks = 0;
-			if (!player.level().isClientSide() && Math.abs(state.lastSyncedTraverseSpeed) > 0.05f) {
-				state.syncDirty = true;
-			}
+			stopTraverse(player, state);
 			return;
 		}
 
@@ -439,22 +379,16 @@ public final class CatAction {
 			}
 
 			// Reached dead end of ledge or blocked side wall: stop cleanly without dropping
-			state.catTraverseSpeed = 0.0f;
-			state.catTraverseSyncTicks = 0;
-			if (!player.level().isClientSide() && Math.abs(state.lastSyncedTraverseSpeed) > 0.05f) {
-				state.syncDirty = true;
-			}
+			stopTraverse(player, state);
 			return;
 		}
 
-		float fnLenSq = state.catWallNormalX * state.catWallNormalX + state.catWallNormalZ * state.catWallNormalZ;
-		if (fnLenSq < 1.0e-4f) {
+		if (!ParkourMath2D.wallRight(state.catWallNormalX, state.catWallNormalZ, state.scratchVel3)) {
 			state.catTraverseSpeed = 0.0f;
 			return;
 		}
-		double invFn = 1.0 / Math.sqrt(fnLenSq);
-		double wallRightX = state.catWallNormalZ * invFn;
-		double wallRightZ = -state.catWallNormalX * invFn;
+		double wallRightX = state.scratchVel3[0];
+		double wallRightZ = state.scratchVel3[1];
 
 		state.ledgeAnchorX += wallRightX * stepDist;
 		state.ledgeAnchorZ += wallRightZ * stepDist;
@@ -613,9 +547,7 @@ public final class CatAction {
 				double inwardX = -state.catWallNormalX;
 				double inwardZ = -state.catWallNormalZ;
 				if (state.catClimbForwardIntent) {
-					if (!player.isSprinting() && player.getFoodData().getFoodLevel() > 6) {
-						player.setSprinting(true);
-					}
+					FlowMotor.preserveSprint(player);
 					player.setDeltaMovement(inwardX * 0.29, 0.0, inwardZ * 0.29);
 					state.preLandingHorizSpeed = 0.29;
 				} else {
@@ -629,5 +561,32 @@ public final class CatAction {
 				releaseCat(player, state, false);
 			}
 		}
+	}
+
+	private static void resetCatTransientState(ParkourState state) {
+		state.catClimbTicks = 0;
+		state.catCornerTurning = false;
+		state.catCornerTicks = 0;
+		state.catElasticDropOffset = 0.0f;
+		state.catElasticTicks = 0;
+		state.catRequireSpaceRelease = false;
+		state.catTraverseInput = 0.0f;
+		state.catTraverseSpeed = 0.0f;
+		state.lastSentTraverseInput = 0.0f;
+		state.catTraverseSyncTicks = 0;
+		state.stepHeightTicks = 0;
+		state.tempStepHeight = 0.0f;
+	}
+
+	private static void stopTraverse(Player player, ParkourState state) {
+		state.catTraverseSpeed = 0.0f;
+		state.catTraverseSyncTicks = 0;
+		if (!player.level().isClientSide() && Math.abs(state.lastSyncedTraverseSpeed) > 0.05f) {
+			state.syncDirty = true;
+		}
+	}
+
+	private static float computeClimbStepHeight(Player player, ParkourState state) {
+		return (float) Math.max(0.65, state.ledgeTopY - player.getY() + 0.14);
 	}
 }

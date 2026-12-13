@@ -31,13 +31,9 @@ public abstract class LivingEntityMovementMixin {
 			return;
 		}
 		ParkourState state = ((ParkourActor) player).parcours$getState();
-		if (state.stepHeightTicks > 0 && state.tempStepHeight > cir.getReturnValueF()) {
-			// Event-driven shutdown: once feet reach obstacleTopY, restore vanilla 0.6 immediately
-			if (player.getY() >= state.obstacleTopY - 0.05) {
-				state.stepHeightTicks = 0;
-				state.tempStepHeight = 0.0f;
-				return;
-			}
+		if (state.stepHeightTicks > 0
+			&& state.tempStepHeight > cir.getReturnValueF()
+			&& player.getY() < state.obstacleTopY - 0.05) {
 			cir.setReturnValue(state.tempStepHeight);
 		}
 	}

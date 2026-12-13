@@ -42,8 +42,7 @@ public final class ParkourReactiveSolver {
 	private boolean prevCompactOrVault;
 
 	// Critically damped vertical step-up absorption (in blocks; >0 pushes visual model down to absorb upward step)
-	private float stepAbsorbBlocks;
-	private float stepAbsorbVel;
+	private final CriticallyDampedSpring stepAbsorbSpring = new CriticallyDampedSpring();
 
 	// Live world-space hand anchor & vault taxonomy
 	private boolean anchorActive;
@@ -78,8 +77,7 @@ public final class ParkourReactiveSolver {
 	private boolean catClimbRightLead = true;
 	private float catWeight;
 	private float catClimbWeight;
-	private float catImpactOffsetPx;
-	private float catImpactVelPx;
+	private final CriticallyDampedSpring catImpactSpring = new CriticallyDampedSpring();
 	private float catSmoothHeadYawRad;
 	private boolean catHeadYawInit;
 
@@ -147,8 +145,7 @@ public final class ParkourReactiveSolver {
 			return;
 		}
 		float clamped = Math.min(stepDeltaY, 1.6f);
-		this.stepAbsorbBlocks = Math.min(this.stepAbsorbBlocks + clamped, 1.65f);
-		this.stepAbsorbVel = 0.0f;
+		this.stepAbsorbSpring.snap(Math.min(this.stepAbsorbSpring.value + clamped, 1.65f));
 	}
 
 	public void submitHandAnchor(
@@ -241,8 +238,7 @@ public final class ParkourReactiveSolver {
 			// Inject critically damped downward compression proportional to Cat Leap impact
 			float clampedImpact = clamp(impactIntensity, 0.0f, 1.0f);
 			if (clampedImpact > 0.08f) {
-				this.catImpactOffsetPx = clampedImpact * 5.2f;
-				this.catImpactVelPx = 0.0f;
+				this.catImpactSpring.snap(clampedImpact * 5.2f);
 			}
 			this.anchorActive = false;
 			this.kongAirbornePrep = false;
@@ -360,6 +356,7 @@ public final class ParkourReactiveSolver {
 		float vanillaHeadYRad
 	) {
 		this.transitionTriggered = false;
+		dt = HydrostatMath.sanitizeDt(dt, MuscleJoint.MAX_DT);
 		if (bypassed) {
 			this.anchorActive = false;
 			this.compactPosture = false;
@@ -392,14 +389,14 @@ public final class ParkourReactiveSolver {
 		}
 
 		// 1. Critically damped spring decay for step-up vertical absorption (~0.11s settling time)
-		if (dt > 0.0f && (Math.abs(this.stepAbsorbBlocks) > 1.0e-4f || Math.abs(this.stepAbsorbVel) > 1.0e-4f)) {
-			stepCriticallyDamped(28.0f, dt, 1.0e-3f, 1.0e-2f, true);
+		if (dt > 0.0f && this.stepAbsorbSpring.isActive(0.0f, 1.0e-4f, 1.0e-4f)) {
+			this.stepAbsorbSpring.stepWithSnap(0.0f, 28.0f, dt, 1.0e-3f, 1.0e-2f);
 		}
-		this.stepAbsorbYPx = this.stepAbsorbBlocks * BLOCKS_TO_PX;
+		this.stepAbsorbYPx = this.stepAbsorbSpring.value * BLOCKS_TO_PX;
 
 		// Critically damped Cat Leap impact compression spring (~0.14s settle)
-		if (dt > 0.0f && (Math.abs(this.catImpactOffsetPx) > 1.0e-3f || Math.abs(this.catImpactVelPx) > 1.0e-3f)) {
-			stepCriticallyDamped(22.0f, dt, 0.01f, 0.05f, false);
+		if (dt > 0.0f && this.catImpactSpring.isActive(0.0f, 1.0e-3f, 1.0e-3f)) {
+			this.catImpactSpring.stepWithSnap(0.0f, 22.0f, dt, 0.01f, 0.05f);
 		}
 
 		// 2. Smooth compact posture & Cat weights
@@ -443,6 +440,7 @@ public final class ParkourReactiveSolver {
 		// 2b. If Cat Hang or Cat Climb is active, solve Ladder-aligned Cat biomechanics + anatomical spotting
 		float totalCatW = Math.max(this.catWeight, this.catClimbWeight);
 		if (totalCatW > 0.005f) {
+			decayVaultWeights(dt, 0.0f, 0.0f, 0.0f, 0.0f);
 			boolean nowActive = this.compactPosture || this.anchorActive || this.kongAirbornePrep || this.catState != CAT_NONE;
 			if (nowActive != this.prevCompactOrVault) {
 				this.transitionTriggered = true;
@@ -457,6 +455,7 @@ public final class ParkourReactiveSolver {
 
 		// 2c. If airborne Wall Kick (Tic-Tac) impulse is active without a vault/cat override, solve kick pose
 		if (this.wallKickWeight > 0.005f && !this.anchorActive) {
+			decayVaultWeights(dt, 0.0f, 0.0f, 0.0f, 0.0f);
 			this.activeWeight = Math.max(this.wallKickWeight, this.compactBlend);
 			solveWallKickPose();
 			return;
@@ -559,33 +558,7 @@ public final class ParkourReactiveSolver {
 		float targetHandIk = Math.max(targetRightIk, targetLeftIk);
 		float targetVault = this.anchorActive ? Math.max(targetHandIk, this.compactBlend * 0.85f) : 0.0f;
 
-		if (dt > 0.0f) {
-			float rRate = targetRightIk > this.rightHandIkWeight ? 30.0f : 16.0f;
-			this.rightHandIkWeight += (targetRightIk - this.rightHandIkWeight) * clamp(dt * rRate, 0.0f, 1.0f);
-			if (targetRightIk == 0.0f && this.rightHandIkWeight < 0.005f) {
-				this.rightHandIkWeight = 0.0f;
-			}
-
-			float lRate = targetLeftIk > this.leftHandIkWeight ? 30.0f : 16.0f;
-			this.leftHandIkWeight += (targetLeftIk - this.leftHandIkWeight) * clamp(dt * lRate, 0.0f, 1.0f);
-			if (targetLeftIk == 0.0f && this.leftHandIkWeight < 0.005f) {
-				this.leftHandIkWeight = 0.0f;
-			}
-
-			this.handIkWeight = Math.max(this.rightHandIkWeight, this.leftHandIkWeight);
-
-			float vaultRate = targetVault > this.vaultWeight ? 24.0f : 13.0f;
-			this.vaultWeight += (targetVault - this.vaultWeight) * clamp(dt * vaultRate, 0.0f, 1.0f);
-			if (targetVault == 0.0f && this.vaultWeight < 0.005f) {
-				this.vaultWeight = 0.0f;
-			}
-
-			float prepRate = targetKongPrep > this.kongAirPrepWeight ? 18.0f : 15.0f;
-			this.kongAirPrepWeight += (targetKongPrep - this.kongAirPrepWeight) * clamp(dt * prepRate, 0.0f, 1.0f);
-			if (targetKongPrep == 0.0f && this.kongAirPrepWeight < 0.005f) {
-				this.kongAirPrepWeight = 0.0f;
-			}
-		}
+		decayVaultWeights(dt, targetRightIk, targetLeftIk, targetVault, targetKongPrep);
 
 		boolean nowActive = this.compactPosture || this.anchorActive || this.kongAirbornePrep || this.catState != CAT_NONE;
 		if (nowActive != this.prevCompactOrVault) {
@@ -756,16 +729,13 @@ public final class ParkourReactiveSolver {
 		float traverseRoll = (phaseSin * 0.09f - traverseDirSign * 0.04f) * traverseActivity;
 		float traverseBobPx = Math.abs(phaseSin) * 0.55f * traverseActivity;
 
-		// Shared ladder torso geometry + spotting twist/lean-out
-		this.bodyXRot = (ClimbPoseHelper.WALL_TORSO_PITCH_RAD * hangW)
-			+ (ClimbPoseHelper.TOP_OUT_TORSO_PITCH_RAD * climbW)
+		// Shared ladder torso geometry + spotting twist/lean-out (interpolated via climbBlend to prevent hangW + climbW > 1 overshoot)
+		this.bodyXRot = Mth.lerp(climbBlend, ClimbPoseHelper.WALL_TORSO_PITCH_RAD, ClimbPoseHelper.TOP_OUT_TORSO_PITCH_RAD) * totalW
 			+ this.spottingOut.torsoPitchDeltaRad;
 		this.bodyYRot = (traverseYaw * hangW) + this.spottingOut.torsoYawRad;
 		this.bodyZRot = (traverseRoll * hangW) + this.spottingOut.torsoRollDeltaRad;
-		this.bodyYOffsetPx = (this.catImpactOffsetPx + traverseBobPx) * hangW
-			+ (ClimbPoseHelper.TOP_OUT_TORSO_Y_OFF_PX * climbW);
-		this.bodyZOffsetPx = (ClimbPoseHelper.WALL_TORSO_Z_OFF_PX * hangW)
-			+ (ClimbPoseHelper.TOP_OUT_TORSO_Z_OFF_PX * climbW)
+		this.bodyYOffsetPx = Mth.lerp(climbBlend, this.catImpactSpring.value + traverseBobPx, ClimbPoseHelper.TOP_OUT_TORSO_Y_OFF_PX) * totalW;
+		this.bodyZOffsetPx = Mth.lerp(climbBlend, ClimbPoseHelper.WALL_TORSO_Z_OFF_PX, ClimbPoseHelper.TOP_OUT_TORSO_Z_OFF_PX) * totalW
 			+ this.spottingOut.torsoZOffDeltaPx;
 
 		// Head stays anatomically clamped (no 180° Exorcist snap) while looking around freely
@@ -809,8 +779,8 @@ public final class ParkourReactiveSolver {
 		this.leftLegXRot = Mth.lerp(climbBlend, hangLeftLegX, climbLeftLegX) * totalW;
 		this.rightLegZRot = Mth.lerp(climbBlend, hangRightLegZ, 0.04f) * totalW;
 		this.leftLegZRot = Mth.lerp(climbBlend, hangLeftLegZ, -0.04f) * totalW;
-		this.rightLegYOffsetPx = Mth.lerp(climbBlend, hangRightLegY, climbRightLegY) * totalW + this.catImpactOffsetPx * 0.45f * hangW;
-		this.leftLegYOffsetPx = Mth.lerp(climbBlend, hangLeftLegY, climbLeftLegY) * totalW + this.catImpactOffsetPx * 0.45f * hangW;
+		this.rightLegYOffsetPx = Mth.lerp(climbBlend, hangRightLegY, climbRightLegY) * totalW + this.catImpactSpring.value * 0.45f * hangW;
+		this.leftLegYOffsetPx = Mth.lerp(climbBlend, hangLeftLegY, climbLeftLegY) * totalW + this.catImpactSpring.value * 0.45f * hangW;
 		this.rightLegZOffsetPx = Mth.lerp(climbBlend, hangRightLegZOff, climbRightLegZOff) * totalW;
 		this.leftLegZOffsetPx = Mth.lerp(climbBlend, hangLeftLegZOff, climbLeftLegZOff) * totalW;
 	}
@@ -976,25 +946,6 @@ public final class ParkourReactiveSolver {
 		this.leftLegYOffsetPx = tuckLiftPx;
 	}
 
-	private void stepCriticallyDamped(float omega, float dt, float posEps, float velEps, boolean isStepAbsorb) {
-		float exp = (float) Math.exp(-omega * dt);
-		float x0 = isStepAbsorb ? this.stepAbsorbBlocks : this.catImpactOffsetPx;
-		float v0 = isStepAbsorb ? this.stepAbsorbVel : this.catImpactVelPx;
-		float nextX = (x0 + (v0 + omega * x0) * dt) * exp;
-		float nextV = (v0 - (v0 + omega * x0) * omega * dt) * exp;
-		if (Math.abs(nextX) < posEps && Math.abs(nextV) < velEps) {
-			nextX = 0.0f;
-			nextV = 0.0f;
-		}
-		if (isStepAbsorb) {
-			this.stepAbsorbBlocks = nextX;
-			this.stepAbsorbVel = nextV;
-		} else {
-			this.catImpactOffsetPx = nextX;
-			this.catImpactVelPx = nextV;
-		}
-	}
-
 	private void solveKongPose(
 		float w,
 		float c,
@@ -1134,8 +1085,7 @@ public final class ParkourReactiveSolver {
 		this.compactPosture = false;
 		this.compactBlend = 0.0f;
 		this.prevCompactOrVault = false;
-		this.stepAbsorbBlocks = 0.0f;
-		this.stepAbsorbVel = 0.0f;
+		this.stepAbsorbSpring.reset();
 		this.stepAbsorbYPx = 0.0f;
 		this.anchorActive = false;
 		this.vaultType = VAULT_NONE;
@@ -1156,8 +1106,7 @@ public final class ParkourReactiveSolver {
 		this.catClimbRightLead = true;
 		this.catWeight = 0.0f;
 		this.catClimbWeight = 0.0f;
-		this.catImpactOffsetPx = 0.0f;
-		this.catImpactVelPx = 0.0f;
+		this.catImpactSpring.reset();
 		this.catSmoothHeadYawRad = 0.0f;
 		this.catHeadYawInit = false;
 		this.wallKickTimer = 0.0f;
@@ -1167,6 +1116,37 @@ public final class ParkourReactiveSolver {
 		this.activeWeight = 0.0f;
 		this.transitionTriggered = false;
 		clearPoseOutputs();
+	}
+
+	private void decayVaultWeights(float dt, float targetRightIk, float targetLeftIk, float targetVault, float targetKongPrep) {
+		if (dt <= 0.0f) {
+			return;
+		}
+		float rRate = targetRightIk > this.rightHandIkWeight ? 30.0f : 16.0f;
+		this.rightHandIkWeight += (targetRightIk - this.rightHandIkWeight) * clamp(dt * rRate, 0.0f, 1.0f);
+		if (targetRightIk == 0.0f && this.rightHandIkWeight < 0.005f) {
+			this.rightHandIkWeight = 0.0f;
+		}
+
+		float lRate = targetLeftIk > this.leftHandIkWeight ? 30.0f : 16.0f;
+		this.leftHandIkWeight += (targetLeftIk - this.leftHandIkWeight) * clamp(dt * lRate, 0.0f, 1.0f);
+		if (targetLeftIk == 0.0f && this.leftHandIkWeight < 0.005f) {
+			this.leftHandIkWeight = 0.0f;
+		}
+
+		this.handIkWeight = Math.max(this.rightHandIkWeight, this.leftHandIkWeight);
+
+		float vaultRate = targetVault > this.vaultWeight ? 24.0f : 13.0f;
+		this.vaultWeight += (targetVault - this.vaultWeight) * clamp(dt * vaultRate, 0.0f, 1.0f);
+		if (targetVault == 0.0f && this.vaultWeight < 0.005f) {
+			this.vaultWeight = 0.0f;
+		}
+
+		float prepRate = targetKongPrep > this.kongAirPrepWeight ? 18.0f : 15.0f;
+		this.kongAirPrepWeight += (targetKongPrep - this.kongAirPrepWeight) * clamp(dt * prepRate, 0.0f, 1.0f);
+		if (targetKongPrep == 0.0f && this.kongAirPrepWeight < 0.005f) {
+			this.kongAirPrepWeight = 0.0f;
+		}
 	}
 
 	private void clearPoseOutputs() {
@@ -1198,14 +1178,10 @@ public final class ParkourReactiveSolver {
 	}
 
 	private static float smoothstep(float edge0, float edge1, float x) {
-		float t = clamp((x - edge0) / (edge1 - edge0), 0.0f, 1.0f);
-		return t * t * (3.0f - 2.0f * t);
+		return HydrostatMath.smoothstep(edge0, edge1, x);
 	}
 
 	private static float clamp(float value, float min, float max) {
-		if (!Float.isFinite(value)) {
-			return 0.0f;
-		}
-		return value < min ? min : (value > max ? max : value);
+		return HydrostatMath.clampFiniteZero(value, min, max);
 	}
 }

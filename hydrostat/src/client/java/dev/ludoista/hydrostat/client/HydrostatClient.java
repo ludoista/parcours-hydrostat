@@ -2,6 +2,7 @@ package dev.ludoista.hydrostat.client;
 
 import dev.ludoista.hydrostat.api.HydrostatApi;
 import dev.ludoista.hydrostat.api.HydrostatProvider;
+import dev.ludoista.hydrostat.client.compat.nea.NeaCompatBridge;
 import dev.ludoista.hydrostat.client.config.HydrostatConfig;
 import dev.ludoista.hydrostat.client.state.HydrostatStateManager;
 import net.fabricmc.api.ClientModInitializer;
@@ -98,7 +99,10 @@ public final class HydrostatClient implements ClientModInitializer {
 	public void onInitializeClient() {
 		HydrostatConfig.load();
 		HydrostatProvider.register(CLIENT_API);
-		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> HydrostatStateManager.clearAll());
+		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+			HydrostatStateManager.clearAll();
+			NeaCompatBridge.clearAll();
+		});
 		LOGGER.info("[Hydrostat] v{} initialized (client procedural muscle solver)", HydrostatApi.API_VERSION);
 	}
 }

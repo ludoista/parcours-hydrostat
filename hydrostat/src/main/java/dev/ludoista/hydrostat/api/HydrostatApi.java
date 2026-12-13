@@ -78,7 +78,7 @@ public interface HydrostatApi {
 	 * @param faceNormalZ     outward wall face normal Z component
 	 * @param traverseSpeed   signed lateral shimmy speed in blocks/second along {@code wallRight = (+faceNormalZ, -faceNormalX)}
 	 */
-	default void submitWallHangState(
+	void submitWallHangState(
 		int entityId,
 		int catStateOrdinal,
 		float impactIntensity,
@@ -88,8 +88,7 @@ public interface HydrostatApi {
 		float faceNormalX,
 		float faceNormalZ,
 		float traverseSpeed
-	) {
-	}
+	);
 
 	/**
 	 * Submits a transient airborne Wall Kick (Tic-Tac) impulse so Hydrostat can extend the wall-side leg
@@ -100,6 +99,5 @@ public interface HydrostatApi {
 	 * @param normalZ     outward wall face normal Z component
 	 * @param kickLegSide {@code +1} for right leg kicking the wall, {@code -1} for left leg
 	 */
-	default void submitWallKick(int entityId, float normalX, float normalZ, int kickLegSide) {
-	}
+	void submitWallKick(int entityId, float normalX, float normalZ, int kickLegSide);
 }

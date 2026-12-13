@@ -36,49 +36,27 @@ public final class WallKickAction {
 		float flow,
 		double[] outVel
 	) {
-		double fnLen = Math.hypot(wallNormalX, wallNormalZ);
-		double fnX = fnLen > 1.0e-5 ? wallNormalX / fnLen : 0.0;
-		double fnZ = fnLen > 1.0e-5 ? wallNormalZ / fnLen : 1.0;
+		ParkourMath2D.normalizeOrDefault(wallNormalX, wallNormalZ, 0.0, 1.0, outVel);
+		double fnX = outVel[0];
+		double fnZ = outVel[1];
 
-		double lookLen = Math.hypot(lookDirX, lookDirZ);
-		double lx = lookLen > 1.0e-5 ? lookDirX / lookLen : fnX;
-		double lz = lookLen > 1.0e-5 ? lookDirZ / lookLen : fnZ;
+		ParkourMath2D.normalizeOrDefault(lookDirX, lookDirZ, fnX, fnZ, outVel);
+		double lx = outVel[0];
+		double lz = outVel[1];
 
 		// Remove inward component so the player can never kick into the wall
 		double lookDotNormal = lx * fnX + lz * fnZ;
-		double outLookX = lookDotNormal < 0.0 ? (lx - fnX * lookDotNormal) : lx;
-		double outLookZ = lookDotNormal < 0.0 ? (lz - fnZ * lookDotNormal) : lz;
-		double outLookLen = Math.hypot(outLookX, outLookZ);
-		if (outLookLen > 1.0e-4) {
-			outLookX /= outLookLen;
-			outLookZ /= outLookLen;
-		} else {
-			outLookX = fnX;
-			outLookZ = fnZ;
-		}
+		double rawOutX = lookDotNormal < 0.0 ? (lx - fnX * lookDotNormal) : lx;
+		double rawOutZ = lookDotNormal < 0.0 ? (lz - fnZ * lookDotNormal) : lz;
+		ParkourMath2D.normalizeOrDefault(rawOutX, rawOutZ, fnX, fnZ, outVel);
+		double outLookX = outVel[0];
+		double outLookZ = outVel[1];
 
 		// Combine wall repulsion (58%) with outward look intent (42%), guaranteeing >= 0.45 normal separation
-		double dirX = fnX * 0.58 + outLookX * 0.42;
-		double dirZ = fnZ * 0.58 + outLookZ * 0.42;
-		double dirLen = Math.hypot(dirX, dirZ);
-		if (dirLen > 1.0e-5) {
-			dirX /= dirLen;
-			dirZ /= dirLen;
-		} else {
-			dirX = fnX;
-			dirZ = fnZ;
-		}
-
-		double sepDot = dirX * fnX + dirZ * fnZ;
-		if (sepDot < 0.45) {
-			dirX += fnX * (0.45 - sepDot);
-			dirZ += fnZ * (0.45 - sepDot);
-			double nLen = Math.hypot(dirX, dirZ);
-			if (nLen > 1.0e-5) {
-				dirX /= nLen;
-				dirZ /= nLen;
-			}
-		}
+		ParkourMath2D.normalizeOrDefault(fnX * 0.58 + outLookX * 0.42, fnZ * 0.58 + outLookZ * 0.42, fnX, fnZ, outVel);
+		ParkourMath2D.clampOutwardDirection(outVel[0], outVel[1], fnX, fnZ, 0.45, outVel);
+		double dirX = outVel[0];
+		double dirZ = outVel[1];
 
 		float clampedFlow = Mth.clamp(flow, 0.0f, 1.0f);
 		double hSpeed = 0.38 + 0.08 * clampedFlow; // ~7.6..9.2 b/s responsive kick-off

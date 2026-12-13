@@ -223,9 +223,6 @@ public final class PoseInertializer {
 	}
 
 	private static float clamp(float value, float min, float max) {
-		if (!Float.isFinite(value)) {
-			return 0.0f;
-		}
-		return value < min ? min : Math.min(value, max);
+		return HydrostatMath.clampFiniteZero(value, min, max);
 	}
 }

@@ -1,5 +1,7 @@
 package dev.ludoista.hydrostat.client.compat.bettercombat;
 
+import dev.ludoista.hydrostat.client.physics.HydrostatMath;
+
 import dev.ludoista.hydrostat.client.physics.GroundedGaitChoreographer;
 
 /**
@@ -110,9 +112,6 @@ public final class BetterCombatBlendMath {
 	}
 
 	private static float clamp(float value, float min, float max) {
-		if (!Float.isFinite(value)) {
-			return min;
-		}
-		return value < min ? min : (value > max ? max : value);
+		return HydrostatMath.clampFiniteMin(value, min, max);
 	}
 }

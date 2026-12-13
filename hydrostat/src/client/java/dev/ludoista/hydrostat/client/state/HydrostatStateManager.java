@@ -1,11 +1,10 @@
 package dev.ludoista.hydrostat.client.state;
 
-import dev.ludoista.hydrostat.client.compat.nea.NeaCompatBridge;
+import dev.ludoista.hydrostat.client.HydrostatClient;
 import dev.ludoista.hydrostat.client.physics.MuscleJoint;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectIterator;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.world.entity.Avatar;
@@ -30,14 +29,33 @@ public final class HydrostatStateManager {
 	private static long lastFrameNanos = 0L;
 	private static float currentFrameDt = 0.0f;
 	private static boolean inWorldExtraction = false;
+	private static boolean loggedOffThreadAccess = false;
 
 	private HydrostatStateManager() {
+	}
+
+	private static boolean ensureClientThread() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc != null && !mc.isSameThread()) {
+			if (!loggedOffThreadAccess) {
+				loggedOffThreadAccess = true;
+				HydrostatClient.LOGGER.error(
+					"[Hydrostat] Ignoring off-thread access to HydrostatStateManager from thread '{}'",
+					Thread.currentThread().getName()
+				);
+			}
+			return false;
+		}
+		return true;
 	}
 
 	/**
 	 * Called at the start of {@code LevelExtractor#extract} once per real world frame.
 	 */
-	public static void beginWorldExtraction(DeltaTracker deltaTracker) {
+	public static void beginWorldExtraction() {
+		if (!ensureClientThread()) {
+			return;
+		}
 		worldFrameId++;
 		long nowNanos = System.nanoTime();
 		Minecraft mc = Minecraft.getInstance();
@@ -75,6 +93,9 @@ public final class HydrostatStateManager {
 	 * Called at the end of {@code LevelExtractor#extract}.
 	 */
 	public static void endWorldExtraction() {
+		if (!ensureClientThread()) {
+			return;
+		}
 		inWorldExtraction = false;
 		if ((worldFrameId % EVICTION_CHECK_INTERVAL) == 0L && !STATES.isEmpty()) {
 			evictInactive();
@@ -89,22 +110,22 @@ public final class HydrostatStateManager {
 	 * Extracts kinematics and steps physics for a world-rendered avatar at most once per frame.
 	 */
 	public static void onExtractWorldAvatar(Avatar avatar, AvatarRenderState renderState, float partialTick) {
-		if (!inWorldExtraction) {
+		if (!inWorldExtraction || !ensureClientThread()) {
 			return;
 		}
-		int entityId = renderState.id;
-		HydrostatEntityState state = STATES.get(entityId);
-		if (state == null) {
-			state = new HydrostatEntityState();
-			STATES.put(entityId, state);
-		}
-		state.update(avatar, renderState, worldFrameId, currentFrameDt, partialTick);
+		Minecraft mc = Minecraft.getInstance();
+		boolean isLocalPlayer = mc != null && avatar == mc.player;
+		HydrostatEntityState state = getOrCreateState(renderState.id);
+		state.update(avatar, renderState, worldFrameId, currentFrameDt, partialTick, isLocalPlayer, isLocalPlayer ? mc.hitResult : null);
 	}
 
 	/**
 	 * O(1) zero-allocation state lookup for {@code PlayerModelMixin}.
 	 */
 	public static HydrostatEntityState getState(int entityId) {
+		if (!ensureClientThread()) {
+			return null;
+		}
 		return STATES.get(entityId);
 	}
 
@@ -118,10 +139,16 @@ public final class HydrostatStateManager {
 	}
 
 	public static void submitFlowState(int entityId, float flow, boolean compactPosture) {
+		if (!ensureClientThread()) {
+			return;
+		}
 		getOrCreateState(entityId).submitFlowState(flow, compactPosture);
 	}
 
 	public static void submitStepAbsorption(int entityId, float stepDeltaY) {
+		if (!ensureClientThread()) {
+			return;
+		}
 		getOrCreateState(entityId).submitStepAbsorption(stepDeltaY);
 	}
 
@@ -138,6 +165,9 @@ public final class HydrostatStateManager {
 		float faceNormalX,
 		float faceNormalZ
 	) {
+		if (!ensureClientThread()) {
+			return;
+		}
 		getOrCreateState(entityId).submitHandAnchor(
 			active,
 			handSide,
@@ -163,12 +193,18 @@ public final class HydrostatStateManager {
 		float faceNormalZ,
 		float traverseSpeed
 	) {
+		if (!ensureClientThread()) {
+			return;
+		}
 		getOrCreateState(entityId).submitWallHangState(
 			catStateOrdinal, impactIntensity, anchorX, anchorY, anchorZ, faceNormalX, faceNormalZ, traverseSpeed
 		);
 	}
 
 	public static void submitWallKick(int entityId, float normalX, float normalZ, int kickLegSide) {
+		if (!ensureClientThread()) {
+			return;
+		}
 		getOrCreateState(entityId).submitWallKick(normalX, normalZ, kickLegSide);
 	}
 
@@ -176,8 +212,10 @@ public final class HydrostatStateManager {
 	 * Clears all cached entity states (invoked on server disconnect).
 	 */
 	public static void clearAll() {
+		if (!ensureClientThread()) {
+			return;
+		}
 		STATES.clear();
-		NeaCompatBridge.clearAll();
 		inWorldExtraction = false;
 		lastFrameNanos = 0L;
 		currentFrameDt = 0.0f;

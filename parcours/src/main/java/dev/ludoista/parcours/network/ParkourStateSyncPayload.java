@@ -33,57 +33,99 @@ public record ParkourStateSyncPayload(
 	boolean wallKickEvent,
 	byte wallKickLegSide
 ) implements CustomPacketPayload {
+	private static final int FLAG_COMPACT = 1 << 0;
+	private static final int FLAG_VAULT_ACTIVE = 1 << 1;
+	private static final int FLAG_PASS_THROUGH = 1 << 2;
+	private static final int FLAG_WALL_KICK_EVENT = 1 << 3;
+
 	public static final Type<ParkourStateSyncPayload> TYPE = new Type<>(
 		Identifier.fromNamespaceAndPath(ParcoursMod.MOD_ID, "state_sync")
 	);
 
 	public static final StreamCodec<RegistryFriendlyByteBuf, ParkourStateSyncPayload> STREAM_CODEC =
-		StreamCodec.of(
-			(buf, p) -> {
-				buf.writeVarInt(p.entityId);
-				buf.writeFloat(p.flow);
-				buf.writeBoolean(p.compact);
-				buf.writeBoolean(p.vaultActive);
-				buf.writeByte(p.vaultTypeOrdinal);
-				buf.writeByte(p.handSide);
-				buf.writeDouble(p.anchorX);
-				buf.writeDouble(p.anchorY);
-				buf.writeDouble(p.anchorZ);
-				buf.writeDouble(p.obstacleTopY);
-				buf.writeBoolean(p.passThrough);
-				buf.writeFloat(p.faceNormalX);
-				buf.writeFloat(p.faceNormalZ);
-				buf.writeFloat(p.stepUpDeltaY);
-				buf.writeByte(p.catStateOrdinal);
-				buf.writeFloat(p.catImpactIntensity);
-				buf.writeFloat(p.catTraverseSpeed);
-				buf.writeFloat(p.catTraverseDistance);
-				buf.writeBoolean(p.wallKickEvent);
-				buf.writeByte(p.wallKickLegSide);
-			},
-			buf -> new ParkourStateSyncPayload(
-				buf.readVarInt(),
-				buf.readFloat(),
-				buf.readBoolean(),
-				buf.readBoolean(),
-				buf.readByte(),
-				buf.readByte(),
-				buf.readDouble(),
-				buf.readDouble(),
-				buf.readDouble(),
-				buf.readDouble(),
-				buf.readBoolean(),
-				buf.readFloat(),
-				buf.readFloat(),
-				buf.readFloat(),
-				buf.readByte(),
-				buf.readFloat(),
-				buf.readFloat(),
-				buf.readFloat(),
-				buf.readBoolean(),
-				buf.readByte()
-			)
+		StreamCodec.of(ParkourStateSyncPayload::encode, ParkourStateSyncPayload::decode);
+
+	private static void encode(RegistryFriendlyByteBuf buf, ParkourStateSyncPayload p) {
+		int flags = 0;
+		if (p.compact) {
+			flags |= FLAG_COMPACT;
+		}
+		if (p.vaultActive) {
+			flags |= FLAG_VAULT_ACTIVE;
+		}
+		if (p.passThrough) {
+			flags |= FLAG_PASS_THROUGH;
+		}
+		if (p.wallKickEvent) {
+			flags |= FLAG_WALL_KICK_EVENT;
+		}
+
+		buf.writeVarInt(p.entityId);
+		buf.writeByte(flags);
+		buf.writeFloat(p.flow);
+		buf.writeByte(p.vaultTypeOrdinal);
+		buf.writeByte(p.handSide);
+		buf.writeDouble(p.anchorX);
+		buf.writeDouble(p.anchorY);
+		buf.writeDouble(p.anchorZ);
+		buf.writeDouble(p.obstacleTopY);
+		buf.writeFloat(p.faceNormalX);
+		buf.writeFloat(p.faceNormalZ);
+		buf.writeFloat(p.stepUpDeltaY);
+		buf.writeByte(p.catStateOrdinal);
+		buf.writeFloat(p.catImpactIntensity);
+		buf.writeFloat(p.catTraverseSpeed);
+		buf.writeFloat(p.catTraverseDistance);
+		buf.writeByte(p.wallKickLegSide);
+	}
+
+	private static ParkourStateSyncPayload decode(RegistryFriendlyByteBuf buf) {
+		int entityId = buf.readVarInt();
+		int flags = buf.readByte() & 0xFF;
+		boolean compact = (flags & FLAG_COMPACT) != 0;
+		boolean vaultActive = (flags & FLAG_VAULT_ACTIVE) != 0;
+		boolean passThrough = (flags & FLAG_PASS_THROUGH) != 0;
+		boolean wallKickEvent = (flags & FLAG_WALL_KICK_EVENT) != 0;
+
+		float flow = buf.readFloat();
+		byte vaultTypeOrdinal = buf.readByte();
+		byte handSide = buf.readByte();
+		double anchorX = buf.readDouble();
+		double anchorY = buf.readDouble();
+		double anchorZ = buf.readDouble();
+		double obstacleTopY = buf.readDouble();
+		float faceNormalX = buf.readFloat();
+		float faceNormalZ = buf.readFloat();
+		float stepUpDeltaY = buf.readFloat();
+		byte catStateOrdinal = buf.readByte();
+		float catImpactIntensity = buf.readFloat();
+		float catTraverseSpeed = buf.readFloat();
+		float catTraverseDistance = buf.readFloat();
+		byte wallKickLegSide = buf.readByte();
+
+		return new ParkourStateSyncPayload(
+			entityId,
+			flow,
+			compact,
+			vaultActive,
+			vaultTypeOrdinal,
+			handSide,
+			anchorX,
+			anchorY,
+			anchorZ,
+			obstacleTopY,
+			passThrough,
+			faceNormalX,
+			faceNormalZ,
+			stepUpDeltaY,
+			catStateOrdinal,
+			catImpactIntensity,
+			catTraverseSpeed,
+			catTraverseDistance,
+			wallKickEvent,
+			wallKickLegSide
 		);
+	}
 
 	@Override
 	public Type<? extends CustomPacketPayload> type() {

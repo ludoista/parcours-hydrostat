@@ -23,7 +23,7 @@ class HeldToolChoreographerTest {
 			-0.8f, 0.0f, 0.0f, 0.0f, 0.0f,
 			0.8f, 0.0f, 0.0f, 0.0f, 0.0f,
 			1.0f, 1.0f, 0.0f, 1.0f,
-			1.0f, 0.5f, false, HumanoidArm.RIGHT, null, 0.0f, false, SwingAnimationType.NONE,
+			1.0f, 0.5f, false, HumanoidArm.RIGHT, null, false, SwingAnimationType.NONE,
 			null, ItemUseAnimation.NONE, 0.0f, 1.0f, false, false, 0.0f, 0.0f, 0.02f
 		);
 		assertTrue(sword.rightArmXRot > 0.50f, "Sword should trail behind hip in sprint, got " + sword.rightArmXRot);
@@ -39,7 +39,7 @@ class HeldToolChoreographerTest {
 			-0.8f, 0.0f, 0.0f, 0.0f, 0.0f,
 			0.8f, 0.0f, 0.0f, 0.0f, 0.0f,
 			1.0f, 1.0f, 0.0f, 1.0f,
-			1.0f, 0.5f, false, HumanoidArm.RIGHT, null, 0.0f, false, SwingAnimationType.NONE,
+			1.0f, 0.5f, false, HumanoidArm.RIGHT, null, false, SwingAnimationType.NONE,
 			null, ItemUseAnimation.NONE, 0.0f, 1.0f, false, false, 0.0f, 0.0f, 0.02f
 		);
 		assertTrue(axe.rightArmXRot > sword.rightArmXRot);
@@ -53,7 +53,7 @@ class HeldToolChoreographerTest {
 			0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
 			0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
 			0.0f, 0.0f, 1.0f, 1.0f,
-			1.0f, 0.0f, true, HumanoidArm.RIGHT, null, 0.0f, false, SwingAnimationType.NONE,
+			1.0f, 0.0f, true, HumanoidArm.RIGHT, null, false, SwingAnimationType.NONE,
 			null, ItemUseAnimation.NONE, 0.0f, 1.0f, false, false, 0.0f, 0.0f, 0.02f
 		);
 		assertTrue(rod.rightArmXRot < -0.35f, "Active cast fishing rod should hold forward, got " + rod.rightArmXRot);
@@ -67,11 +67,11 @@ class HeldToolChoreographerTest {
 
 		pick.evaluate(HeldToolChoreographer.CAT_LOCKED, HeldToolChoreographer.CAT_NONE, HeldToolChoreographer.CAT_PICKAXE, HeldToolChoreographer.CAT_NONE,
 			true, false, 0.0f, 1.0f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1.0f, 0, false,
-			HumanoidArm.RIGHT, HumanoidArm.RIGHT, 0.05f, true, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.2f, false, true, 0, 0, 0.02f);
+			HumanoidArm.RIGHT, HumanoidArm.RIGHT, true, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.2f, false, true, 0, 0, 0.02f);
 		for (int i = 0; i < 6; i++) {
 			pick.evaluate(HeldToolChoreographer.CAT_LOCKED, HeldToolChoreographer.CAT_NONE, HeldToolChoreographer.CAT_PICKAXE, HeldToolChoreographer.CAT_NONE,
 				true, false, 0.0f, 1.0f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1.0f, 0, false,
-				HumanoidArm.RIGHT, HumanoidArm.RIGHT, 0.25f, false, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.2f, false, true, 0, 0, 0.02f);
+				HumanoidArm.RIGHT, HumanoidArm.RIGHT, false, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.2f, false, true, 0, 0, 0.02f);
 		}
 		assertTrue(pick.isActionActive(HumanoidArm.RIGHT));
 		assertTrue(pick.rightArmXRot < -1.8f, "Pickaxe wind-up should lift high overhead, got " + pick.rightArmXRot);
@@ -79,32 +79,32 @@ class HeldToolChoreographerTest {
 		// Axe breaking a block -> flat horizontal sideways chop (zRot ~ -1.6)
 		axeBlockChop.evaluate(HeldToolChoreographer.CAT_LOCKED, HeldToolChoreographer.CAT_NONE, HeldToolChoreographer.CAT_AXE, HeldToolChoreographer.CAT_NONE,
 			true, false, 0.0f, 1.0f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1.0f, 0, false,
-			HumanoidArm.RIGHT, HumanoidArm.RIGHT, 0.05f, true, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.2f, false, true, 0, 0, 0.02f);
+			HumanoidArm.RIGHT, HumanoidArm.RIGHT, true, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.2f, false, true, 0, 0, 0.02f);
 		for (int i = 0; i < 8; i++) {
 			axeBlockChop.evaluate(HeldToolChoreographer.CAT_LOCKED, HeldToolChoreographer.CAT_NONE, HeldToolChoreographer.CAT_AXE, HeldToolChoreographer.CAT_NONE,
 				true, false, 0.0f, 1.0f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1.0f, 0, false,
-				HumanoidArm.RIGHT, HumanoidArm.RIGHT, 0.25f, false, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.2f, false, true, 0, 0, 0.02f);
+				HumanoidArm.RIGHT, HumanoidArm.RIGHT, false, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.2f, false, true, 0, 0, 0.02f);
 		}
 		assertTrue(axeBlockChop.rightArmZRot < -1.25f, "Axe chopping block should lay blade horizontal inward, got " + axeBlockChop.rightArmZRot);
 
 		// Axe attacking mob/air -> heavy top-down overhead cleave (high -xRot wind-up, upright zRot)
 		axeMobCleave.evaluate(HeldToolChoreographer.CAT_LOCKED, HeldToolChoreographer.CAT_NONE, HeldToolChoreographer.CAT_AXE, HeldToolChoreographer.CAT_NONE,
 			true, false, 0.0f, 1.0f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1.0f, 0, false,
-			HumanoidArm.RIGHT, HumanoidArm.RIGHT, 0.05f, true, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.2f, true, false, 0, 0, 0.02f);
+			HumanoidArm.RIGHT, HumanoidArm.RIGHT, true, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.2f, true, false, 0, 0, 0.02f);
 		for (int i = 0; i < 8; i++) {
 			axeMobCleave.evaluate(HeldToolChoreographer.CAT_LOCKED, HeldToolChoreographer.CAT_NONE, HeldToolChoreographer.CAT_AXE, HeldToolChoreographer.CAT_NONE,
 				true, false, 0.0f, 1.0f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1.0f, 0, false,
-				HumanoidArm.RIGHT, HumanoidArm.RIGHT, 0.25f, false, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.2f, true, false, 0, 0, 0.02f);
+				HumanoidArm.RIGHT, HumanoidArm.RIGHT, false, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.2f, true, false, 0, 0, 0.02f);
 		}
 		assertTrue(axeMobCleave.rightArmXRot < -2.1f, "Axe combat cleave should lift high overhead, got " + axeMobCleave.rightArmXRot);
 
 		shovel.evaluate(HeldToolChoreographer.CAT_LOCKED, HeldToolChoreographer.CAT_NONE, HeldToolChoreographer.CAT_SHOVEL, HeldToolChoreographer.CAT_NONE,
 			true, false, 0.0f, 1.0f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1.0f, 0, false,
-			HumanoidArm.RIGHT, HumanoidArm.RIGHT, 0.05f, true, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.0f, false, true, 0, 0, 0.02f);
+			HumanoidArm.RIGHT, HumanoidArm.RIGHT, true, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.0f, false, true, 0, 0, 0.02f);
 		for (int i = 0; i < 15; i++) {
 			shovel.evaluate(HeldToolChoreographer.CAT_NONE, HeldToolChoreographer.CAT_NONE, HeldToolChoreographer.CAT_SHOVEL, HeldToolChoreographer.CAT_NONE,
 				true, false, 1.0f, 1.0f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1.0f, 0, false,
-				HumanoidArm.RIGHT, null, 0.0f, false, SwingAnimationType.NONE, null, ItemUseAnimation.NONE, 0, 1.0f, false, true, 0, 0, 0.02f);
+				HumanoidArm.RIGHT, null, false, SwingAnimationType.NONE, null, ItemUseAnimation.NONE, 0, 1.0f, false, true, 0, 0, 0.02f);
 		}
 		assertTrue(shovel.isActionActive(HumanoidArm.RIGHT), "Shovel action should outlive Vanilla's 6-tick swing smoothly");
 		assertTrue(shovel.rightArmXRot < -1.2f && shovel.rightArmZRot > 0.40f,
@@ -112,11 +112,11 @@ class HeldToolChoreographerTest {
 
 		polearm.evaluate(HeldToolChoreographer.CAT_LOCKED, HeldToolChoreographer.CAT_NONE, HeldToolChoreographer.CAT_POLEARM, HeldToolChoreographer.CAT_NONE,
 			true, false, 0.0f, 1.0f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1.0f, 0, false,
-			HumanoidArm.RIGHT, HumanoidArm.RIGHT, 0.05f, true, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.1f, true, false, 0, 0, 0.02f);
+			HumanoidArm.RIGHT, HumanoidArm.RIGHT, true, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.1f, true, false, 0, 0, 0.02f);
 		for (int i = 0; i < 9; i++) {
 			polearm.evaluate(HeldToolChoreographer.CAT_LOCKED, HeldToolChoreographer.CAT_NONE, HeldToolChoreographer.CAT_POLEARM, HeldToolChoreographer.CAT_NONE,
 				true, false, 0.0f, 1.0f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1.0f, 0, false,
-				HumanoidArm.RIGHT, HumanoidArm.RIGHT, 0.35f, false, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.1f, true, false, 0, 0, 0.02f);
+				HumanoidArm.RIGHT, HumanoidArm.RIGHT, false, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.1f, true, false, 0, 0, 0.02f);
 		}
 		assertTrue(polearm.rightArmZOff < -1.5f, "Polearm thrust should project strongly forward (-Z), got " + polearm.rightArmZOff);
 
@@ -125,17 +125,17 @@ class HeldToolChoreographerTest {
 		HeldToolChoreographer placeDown = new HeldToolChoreographer();
 		placeUp.evaluate(HeldToolChoreographer.CAT_LOCKED, HeldToolChoreographer.CAT_NONE, HeldToolChoreographer.CAT_BLOCK, HeldToolChoreographer.CAT_NONE,
 			true, false, 0.0f, 1.0f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1.0f, 0, false,
-			HumanoidArm.RIGHT, HumanoidArm.RIGHT, 0.05f, true, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.0f, false, true, -0.85f, 0.0f, 0.02f);
+			HumanoidArm.RIGHT, HumanoidArm.RIGHT, true, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.0f, false, true, -0.85f, 0.0f, 0.02f);
 		placeDown.evaluate(HeldToolChoreographer.CAT_LOCKED, HeldToolChoreographer.CAT_NONE, HeldToolChoreographer.CAT_BLOCK, HeldToolChoreographer.CAT_NONE,
 			true, false, 0.0f, 1.0f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1.0f, 0, false,
-			HumanoidArm.RIGHT, HumanoidArm.RIGHT, 0.05f, true, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.0f, false, true, 0.85f, 0.0f, 0.02f);
+			HumanoidArm.RIGHT, HumanoidArm.RIGHT, true, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.0f, false, true, 0.85f, 0.0f, 0.02f);
 		for (int i = 0; i < 7; i++) {
 			placeUp.evaluate(HeldToolChoreographer.CAT_LOCKED, HeldToolChoreographer.CAT_NONE, HeldToolChoreographer.CAT_BLOCK, HeldToolChoreographer.CAT_NONE,
 				true, false, 0.0f, 1.0f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1.0f, 0, false,
-				HumanoidArm.RIGHT, HumanoidArm.RIGHT, 0.35f, false, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.0f, false, true, -0.85f, 0.0f, 0.02f);
+				HumanoidArm.RIGHT, HumanoidArm.RIGHT, false, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.0f, false, true, -0.85f, 0.0f, 0.02f);
 			placeDown.evaluate(HeldToolChoreographer.CAT_LOCKED, HeldToolChoreographer.CAT_NONE, HeldToolChoreographer.CAT_BLOCK, HeldToolChoreographer.CAT_NONE,
 				true, false, 0.0f, 1.0f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1.0f, 0, false,
-				HumanoidArm.RIGHT, HumanoidArm.RIGHT, 0.35f, false, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.0f, false, true, 0.85f, 0.0f, 0.02f);
+				HumanoidArm.RIGHT, HumanoidArm.RIGHT, false, SwingAnimationType.WHACK, null, ItemUseAnimation.NONE, 0, 1.0f, false, true, 0.85f, 0.0f, 0.02f);
 		}
 		assertTrue(placeUp.rightArmXRot < placeDown.rightArmXRot - 1.0f,
 			"Placing block while looking up must reach higher than looking down: up=" + placeUp.rightArmXRot + " down=" + placeDown.rightArmXRot);

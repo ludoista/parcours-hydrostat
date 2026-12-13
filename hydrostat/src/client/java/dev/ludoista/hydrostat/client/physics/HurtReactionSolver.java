@@ -139,9 +139,6 @@ public final class HurtReactionSolver {
 	}
 
 	private static float clamp(float value, float min, float max) {
-		if (!Float.isFinite(value)) {
-			return 0.0f;
-		}
-		return value < min ? min : (value > max ? max : value);
+		return HydrostatMath.clampFiniteZero(value, min, max);
 	}
 }

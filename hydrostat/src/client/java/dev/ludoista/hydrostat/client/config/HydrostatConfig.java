@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
 import dev.ludoista.hydrostat.client.HydrostatClient;
+import dev.ludoista.hydrostat.client.physics.HydrostatMath;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
@@ -52,7 +53,7 @@ public final class HydrostatConfig {
 	public static final float MAX_ARM_PHASE_LAG = 0.25f;
 
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-	private static final Path CONFIG_PATH = FabricLoader.getInstance().getConfigDir().resolve("hydrostat.json");
+	private static Path configPath;
 
 	private static HydrostatConfig instance = new HydrostatConfig();
 
@@ -81,59 +82,119 @@ public final class HydrostatConfig {
 		return instance;
 	}
 
+	private static Path resolveConfigPath() {
+		if (configPath == null) {
+			configPath = FabricLoader.getInstance().getConfigDir().resolve("hydrostat.json");
+		}
+		return configPath;
+	}
+
 	public static void load() {
-		if (!Files.exists(CONFIG_PATH)) {
+		Path path = resolveConfigPath();
+		if (!Files.exists(path)) {
 			instance = new HydrostatConfig();
 			save();
 			return;
 		}
 
-		try (Reader reader = Files.newBufferedReader(CONFIG_PATH, StandardCharsets.UTF_8)) {
+		try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
 			HydrostatConfig loaded = GSON.fromJson(reader, HydrostatConfig.class);
-			instance = loaded != null ? loaded : new HydrostatConfig();
-			instance.sanitize();
+			boolean hadNullPayload = loaded == null;
+			instance = hadNullPayload ? new HydrostatConfig() : loaded;
+			if (instance.sanitize() || hadNullPayload) {
+				save();
+			}
 		} catch (IOException | JsonParseException ex) {
-			HydrostatClient.LOGGER.warn("[Hydrostat] Failed to load {}, resetting to defaults", CONFIG_PATH, ex);
+			HydrostatClient.LOGGER.warn("[Hydrostat] Failed to load {}, resetting to defaults", path, ex);
 			instance = new HydrostatConfig();
 			save();
 		}
 	}
 
 	public static void save() {
+		Path path = resolveConfigPath();
 		instance.sanitize();
 		try {
-			Files.createDirectories(CONFIG_PATH.getParent());
-			try (Writer writer = Files.newBufferedWriter(CONFIG_PATH, StandardCharsets.UTF_8)) {
+			Files.createDirectories(path.getParent());
+			try (Writer writer = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {
 				GSON.toJson(instance, writer);
 			}
 		} catch (IOException ex) {
-			HydrostatClient.LOGGER.error("[Hydrostat] Failed to save {}", CONFIG_PATH, ex);
+			HydrostatClient.LOGGER.error("[Hydrostat] Failed to save {}", path, ex);
 		}
 	}
 
-	public void sanitize() {
-		this.globalIntensity = sanitizeFloat(this.globalIntensity, DEFAULT_GLOBAL_INTENSITY, MIN_INTENSITY, MAX_INTENSITY);
-		this.stiffness = sanitizeFloat(this.stiffness, DEFAULT_STIFFNESS, MIN_STIFFNESS, MAX_STIFFNESS);
-		this.damping = sanitizeFloat(this.damping, DEFAULT_DAMPING, MIN_DAMPING, MAX_DAMPING);
-		this.turnLeanIntensity = sanitizeFloat(this.turnLeanIntensity, DEFAULT_TURN_LEAN_INTENSITY, MIN_INTENSITY, MAX_INTENSITY);
-		this.accelPitchIntensity = sanitizeFloat(this.accelPitchIntensity, DEFAULT_ACCEL_PITCH_INTENSITY, MIN_INTENSITY, MAX_INTENSITY);
-		this.landingSquashIntensity = sanitizeFloat(this.landingSquashIntensity, DEFAULT_LANDING_SQUASH_INTENSITY, MIN_INTENSITY, MAX_INTENSITY);
-		this.armInertiaIntensity = sanitizeFloat(this.armInertiaIntensity, DEFAULT_ARM_INERTIA_INTENSITY, MIN_INTENSITY, MAX_INTENSITY);
-		this.footAdaptationIntensity = sanitizeFloat(this.footAdaptationIntensity, DEFAULT_FOOT_ADAPTATION_INTENSITY, MIN_INTENSITY, MAX_INTENSITY);
-		this.contextAwareIntensity = sanitizeFloat(this.contextAwareIntensity, DEFAULT_CONTEXT_AWARE_INTENSITY, MIN_INTENSITY, MAX_INTENSITY);
-		this.gaitSnappiness = sanitizeFloat(this.gaitSnappiness, DEFAULT_GAIT_SNAPPINESS, MIN_GAIT_SNAPPINESS, MAX_GAIT_SNAPPINESS);
-		this.pelvisRecoilIntensity = sanitizeFloat(this.pelvisRecoilIntensity, DEFAULT_PELVIS_RECOIL_INTENSITY, MIN_CHOREOGRAPHY_INTENSITY, MAX_CHOREOGRAPHY_INTENSITY);
-		this.kneeTuckIntensity = sanitizeFloat(this.kneeTuckIntensity, DEFAULT_KNEE_TUCK_INTENSITY, MIN_CHOREOGRAPHY_INTENSITY, MAX_CHOREOGRAPHY_INTENSITY);
-		this.elbowCheatIntensity = sanitizeFloat(this.elbowCheatIntensity, DEFAULT_ELBOW_CHEAT_INTENSITY, MIN_CHOREOGRAPHY_INTENSITY, MAX_CHOREOGRAPHY_INTENSITY);
-		this.armPhaseLag = sanitizeFloat(this.armPhaseLag, DEFAULT_ARM_PHASE_LAG, MIN_ARM_PHASE_LAG, MAX_ARM_PHASE_LAG);
-		this.combatImpulseIntensity = sanitizeFloat(this.combatImpulseIntensity, DEFAULT_COMBAT_IMPULSE_INTENSITY, MIN_CHOREOGRAPHY_INTENSITY, MAX_CHOREOGRAPHY_INTENSITY);
-		this.hurtReactionIntensity = sanitizeFloat(this.hurtReactionIntensity, DEFAULT_HURT_REACTION_INTENSITY, MIN_CHOREOGRAPHY_INTENSITY, MAX_CHOREOGRAPHY_INTENSITY);
+	public boolean sanitize() {
+		boolean changed = false;
+		float v;
+		v = sanitizeFloat(this.globalIntensity, DEFAULT_GLOBAL_INTENSITY, MIN_INTENSITY, MAX_INTENSITY);
+		changed |= Float.floatToRawIntBits(v) != Float.floatToRawIntBits(this.globalIntensity);
+		this.globalIntensity = v;
+
+		v = sanitizeFloat(this.stiffness, DEFAULT_STIFFNESS, MIN_STIFFNESS, MAX_STIFFNESS);
+		changed |= Float.floatToRawIntBits(v) != Float.floatToRawIntBits(this.stiffness);
+		this.stiffness = v;
+
+		v = sanitizeFloat(this.damping, DEFAULT_DAMPING, MIN_DAMPING, MAX_DAMPING);
+		changed |= Float.floatToRawIntBits(v) != Float.floatToRawIntBits(this.damping);
+		this.damping = v;
+
+		v = sanitizeFloat(this.turnLeanIntensity, DEFAULT_TURN_LEAN_INTENSITY, MIN_INTENSITY, MAX_INTENSITY);
+		changed |= Float.floatToRawIntBits(v) != Float.floatToRawIntBits(this.turnLeanIntensity);
+		this.turnLeanIntensity = v;
+
+		v = sanitizeFloat(this.accelPitchIntensity, DEFAULT_ACCEL_PITCH_INTENSITY, MIN_INTENSITY, MAX_INTENSITY);
+		changed |= Float.floatToRawIntBits(v) != Float.floatToRawIntBits(this.accelPitchIntensity);
+		this.accelPitchIntensity = v;
+
+		v = sanitizeFloat(this.landingSquashIntensity, DEFAULT_LANDING_SQUASH_INTENSITY, MIN_INTENSITY, MAX_INTENSITY);
+		changed |= Float.floatToRawIntBits(v) != Float.floatToRawIntBits(this.landingSquashIntensity);
+		this.landingSquashIntensity = v;
+
+		v = sanitizeFloat(this.armInertiaIntensity, DEFAULT_ARM_INERTIA_INTENSITY, MIN_INTENSITY, MAX_INTENSITY);
+		changed |= Float.floatToRawIntBits(v) != Float.floatToRawIntBits(this.armInertiaIntensity);
+		this.armInertiaIntensity = v;
+
+		v = sanitizeFloat(this.footAdaptationIntensity, DEFAULT_FOOT_ADAPTATION_INTENSITY, MIN_INTENSITY, MAX_INTENSITY);
+		changed |= Float.floatToRawIntBits(v) != Float.floatToRawIntBits(this.footAdaptationIntensity);
+		this.footAdaptationIntensity = v;
+
+		v = sanitizeFloat(this.contextAwareIntensity, DEFAULT_CONTEXT_AWARE_INTENSITY, MIN_INTENSITY, MAX_INTENSITY);
+		changed |= Float.floatToRawIntBits(v) != Float.floatToRawIntBits(this.contextAwareIntensity);
+		this.contextAwareIntensity = v;
+
+		v = sanitizeFloat(this.gaitSnappiness, DEFAULT_GAIT_SNAPPINESS, MIN_GAIT_SNAPPINESS, MAX_GAIT_SNAPPINESS);
+		changed |= Float.floatToRawIntBits(v) != Float.floatToRawIntBits(this.gaitSnappiness);
+		this.gaitSnappiness = v;
+
+		v = sanitizeFloat(this.pelvisRecoilIntensity, DEFAULT_PELVIS_RECOIL_INTENSITY, MIN_CHOREOGRAPHY_INTENSITY, MAX_CHOREOGRAPHY_INTENSITY);
+		changed |= Float.floatToRawIntBits(v) != Float.floatToRawIntBits(this.pelvisRecoilIntensity);
+		this.pelvisRecoilIntensity = v;
+
+		v = sanitizeFloat(this.kneeTuckIntensity, DEFAULT_KNEE_TUCK_INTENSITY, MIN_CHOREOGRAPHY_INTENSITY, MAX_CHOREOGRAPHY_INTENSITY);
+		changed |= Float.floatToRawIntBits(v) != Float.floatToRawIntBits(this.kneeTuckIntensity);
+		this.kneeTuckIntensity = v;
+
+		v = sanitizeFloat(this.elbowCheatIntensity, DEFAULT_ELBOW_CHEAT_INTENSITY, MIN_CHOREOGRAPHY_INTENSITY, MAX_CHOREOGRAPHY_INTENSITY);
+		changed |= Float.floatToRawIntBits(v) != Float.floatToRawIntBits(this.elbowCheatIntensity);
+		this.elbowCheatIntensity = v;
+
+		v = sanitizeFloat(this.armPhaseLag, DEFAULT_ARM_PHASE_LAG, MIN_ARM_PHASE_LAG, MAX_ARM_PHASE_LAG);
+		changed |= Float.floatToRawIntBits(v) != Float.floatToRawIntBits(this.armPhaseLag);
+		this.armPhaseLag = v;
+
+		v = sanitizeFloat(this.combatImpulseIntensity, DEFAULT_COMBAT_IMPULSE_INTENSITY, MIN_CHOREOGRAPHY_INTENSITY, MAX_CHOREOGRAPHY_INTENSITY);
+		changed |= Float.floatToRawIntBits(v) != Float.floatToRawIntBits(this.combatImpulseIntensity);
+		this.combatImpulseIntensity = v;
+
+		v = sanitizeFloat(this.hurtReactionIntensity, DEFAULT_HURT_REACTION_INTENSITY, MIN_CHOREOGRAPHY_INTENSITY, MAX_CHOREOGRAPHY_INTENSITY);
+		changed |= Float.floatToRawIntBits(v) != Float.floatToRawIntBits(this.hurtReactionIntensity);
+		this.hurtReactionIntensity = v;
+
+		return changed;
 	}
 
 	private static float sanitizeFloat(float value, float fallback, float min, float max) {
-		if (!Float.isFinite(value)) {
-			return fallback;
-		}
-		return Math.clamp(value, min, max);
+		return HydrostatMath.clampFinite(value, fallback, min, max);
 	}
 }

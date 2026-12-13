@@ -148,11 +148,10 @@ public final class ClimbPoseHelper {
 	}
 
 	private static float smoothstep(float edge0, float edge1, float x) {
-		float t = clamp((x - edge0) / (edge1 - edge0), 0.0f, 1.0f);
-		return t * t * (3.0f - 2.0f * t);
+		return HydrostatMath.smoothstep(edge0, edge1, x);
 	}
 
 	private static float clamp(float value, float min, float max) {
-		return value < min ? min : (Math.min(value, max));
+		return HydrostatMath.clampFiniteZero(value, min, max);
 	}
 }

@@ -159,15 +159,30 @@ public final class WallProbe {
 			}
 
 			double hitDist = Double.NaN;
+			double prevDist = MIN_SCAN_DIST;
 			for (int s = 0; s < RADIAL_STEPS; s++) {
 				double t = (double) s / (double) (RADIAL_STEPS - 1);
 				double dist = Mth.lerp(t, MIN_SCAN_DIST, MAX_WALL_DIST);
 				double sx = feetX + rx * dist;
 				double sz = feetZ + rz * dist;
 				if (sampler.isSolidAt(sx, lowY, sz) || sampler.isSolidAt(sx, highY, sz)) {
-					hitDist = dist;
+					// Binary refine contact distance between last clear step and first solid hit
+					double lo = s == 0 ? 0.0 : prevDist;
+					double hi = dist;
+					for (int b = 0; b < 4; b++) {
+						double mid = 0.5 * (lo + hi);
+						double mx = feetX + rx * mid;
+						double mz = feetZ + rz * mid;
+						if (sampler.isSolidAt(mx, lowY, mz) || sampler.isSolidAt(mx, highY, mz)) {
+							hi = mid;
+						} else {
+							lo = mid;
+						}
+					}
+					hitDist = hi;
 					break;
 				}
+				prevDist = dist;
 			}
 			if (Double.isNaN(hitDist)) {
 				continue;
@@ -176,16 +191,17 @@ public final class WallProbe {
 			// Outward normal points from wall back toward player (-rayDir for cardinal hits, refined for diagonals)
 			double fnX;
 			double fnZ;
+			boolean usedFallbackNormal = false;
 			if (dirIdx < 4) {
 				fnX = -rx;
 				fnZ = -rz;
 			} else {
-				double cx = feetX + rx * (hitDist + 0.04);
-				double cz = feetZ + rz * (hitDist + 0.04);
-				boolean sPosX = sampler.isSolidAt(cx + 0.14, lowY, cz) || sampler.isSolidAt(cx + 0.14, highY, cz);
-				boolean sNegX = sampler.isSolidAt(cx - 0.14, lowY, cz) || sampler.isSolidAt(cx - 0.14, highY, cz);
-				boolean sPosZ = sampler.isSolidAt(cx, lowY, cz + 0.14) || sampler.isSolidAt(cx, highY, cz + 0.14);
-				boolean sNegZ = sampler.isSolidAt(cx, lowY, cz - 0.14) || sampler.isSolidAt(cx, highY, cz - 0.14);
+				double cx = feetX + rx * (hitDist + 0.03);
+				double cz = feetZ + rz * (hitDist + 0.03);
+				boolean sPosX = sampler.isSolidAt(cx + 0.10, lowY, cz) || sampler.isSolidAt(cx + 0.10, highY, cz);
+				boolean sNegX = sampler.isSolidAt(cx - 0.10, lowY, cz) || sampler.isSolidAt(cx - 0.10, highY, cz);
+				boolean sPosZ = sampler.isSolidAt(cx, lowY, cz + 0.10) || sampler.isSolidAt(cx, highY, cz + 0.10);
+				boolean sNegZ = sampler.isSolidAt(cx, lowY, cz - 0.10) || sampler.isSolidAt(cx, highY, cz - 0.10);
 				fnX = (sPosX ? -1.0 : 0.0) + (sNegX ? 1.0 : 0.0);
 				fnZ = (sPosZ ? -1.0 : 0.0) + (sNegZ ? 1.0 : 0.0);
 				double fnLenSq = fnX * fnX + fnZ * fnZ;
@@ -194,8 +210,15 @@ public final class WallProbe {
 					fnX *= inv;
 					fnZ *= inv;
 				} else {
-					fnX = -rx;
-					fnZ = -rz;
+					// Snap fallback to dominant cardinal axis so thin walls never bypass SAME_FACE_NORMAL_DOT
+					if (Math.abs(rx) >= Math.abs(rz)) {
+						fnX = rx >= 0.0 ? -1.0 : 1.0;
+						fnZ = 0.0;
+					} else {
+						fnX = 0.0;
+						fnZ = rz >= 0.0 ? -1.0 : 1.0;
+					}
+					usedFallbackNormal = true;
 				}
 			}
 
@@ -203,6 +226,9 @@ public final class WallProbe {
 			if (wallKickCount > 0) {
 				double sameFaceDot = fnX * lastWallNormalX + fnZ * lastWallNormalZ;
 				if (sameFaceDot > SAME_FACE_NORMAL_DOT) {
+					continue;
+				}
+				if (usedFallbackNormal && ((-rx) * lastWallNormalX + (-rz) * lastWallNormalZ) > SAME_FACE_NORMAL_DOT) {
 					continue;
 				}
 			}
@@ -239,25 +265,6 @@ public final class WallProbe {
 	}
 
 	private static boolean isSolidAt(BlockGetter level, BlockPos.MutableBlockPos pos, double wx, double wy, double wz) {
-		int bx = Mth.floor(wx);
-		int by = Mth.floor(wy);
-		int bz = Mth.floor(wz);
-		pos.set(bx, by, bz);
-		BlockState state = level.getBlockState(pos);
-		if (state.isAir()) {
-			return false;
-		}
-		VoxelShape shape = state.getCollisionShape(level, pos);
-		if (shape.isEmpty()) {
-			return false;
-		}
-		double localX = wx - bx;
-		double localY = wy - by;
-		double localZ = wz - bz;
-		// Minecraft 26.3 AxisCycle order: Direction.Axis.Y -> d1 = localZ, d2 = localX
-		double minY = shape.min(Direction.Axis.Y, localZ, localX);
-		double maxY = shape.max(Direction.Axis.Y, localZ, localX);
-		return minY != Double.POSITIVE_INFINITY && maxY != Double.NEGATIVE_INFINITY
-			&& localY >= minY && localY <= maxY;
+		return VoxelColumnProbe.isPointSolidAt(level, pos, wx, wy, wz);
 	}
 }

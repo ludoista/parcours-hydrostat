@@ -225,6 +225,76 @@ public final class HeldToolChoreographer {
 		return avatar instanceof Player player && player.fishing != null;
 	}
 
+	// Pre-allocated scratch for active procedural action keyframes (zero-allocation)
+	private float actArmX;
+	private float actArmY;
+	private float actArmZ;
+	private float actArmXOff;
+	private float actArmZOff;
+	private float actTorsoPitch;
+	private float actTorsoYaw;
+	private float actTorsoRoll;
+	private float actTorsoZOff;
+	private float actTorsoSquash;
+
+	/**
+	 * Reusable zero-allocation input container for {@link #evaluate(EvalInput)}.
+	 */
+	public static final class EvalInput {
+		public int rightCat;
+		public int leftCat;
+		public int rightRawItemCat;
+		public int leftRawItemCat;
+		public boolean rightIsItemPose;
+		public boolean leftIsItemPose;
+		public float rightFreeWeight;
+		public float leftFreeWeight;
+		public float baseRightXRot;
+		public float baseRightYRot;
+		public float baseRightZRot;
+		public float baseRightXOff;
+		public float baseRightZOff;
+		public float baseLeftXRot;
+		public float baseLeftYRot;
+		public float baseLeftZRot;
+		public float baseLeftXOff;
+		public float baseLeftZOff;
+		public float walkBlend;
+		public float sprintBlend;
+		public float idleWeight;
+		public float groundedActive;
+		public float simTime;
+		public float gaitPhaseRad;
+		public boolean fishingCast;
+		public HumanoidArm mainArm;
+		public HumanoidArm swingArm;
+		public boolean isNewSwing;
+		public SwingAnimationType swingType;
+		public HumanoidArm usingArm;
+		public ItemUseAnimation useAnim;
+		public float useTicks;
+		public float targetImpactWeight;
+		public boolean targetingMob;
+		public boolean targetingBlock;
+		public float lookPitchRad;
+		public float headYawRelRad;
+		public float dt;
+	}
+
+	public void evaluate(EvalInput in) {
+		evaluate(
+			in.rightCat, in.leftCat, in.rightRawItemCat, in.leftRawItemCat,
+			in.rightIsItemPose, in.leftIsItemPose, in.rightFreeWeight, in.leftFreeWeight,
+			in.baseRightXRot, in.baseRightYRot, in.baseRightZRot, in.baseRightXOff, in.baseRightZOff,
+			in.baseLeftXRot, in.baseLeftYRot, in.baseLeftZRot, in.baseLeftXOff, in.baseLeftZOff,
+			in.walkBlend, in.sprintBlend, in.idleWeight, in.groundedActive,
+			in.simTime, in.gaitPhaseRad, in.fishingCast,
+			in.mainArm, in.swingArm, in.isNewSwing, in.swingType,
+			in.usingArm, in.useAnim, in.useTicks, in.targetImpactWeight, in.targetingMob, in.targetingBlock,
+			in.lookPitchRad, in.headYawRelRad, in.dt
+		);
+	}
+
 	/**
 	 * Applies tool-specific arm shaping, sprint trailing stabilization, idle/walk weight,
 	 * torso counterweight pull, and weighty melee/mining swing dynamics.
@@ -257,7 +327,6 @@ public final class HeldToolChoreographer {
 		boolean fishingCast,
 		HumanoidArm mainArm,
 		HumanoidArm swingArm,
-		float swingProgress,
 		boolean isNewSwing,
 		SwingAnimationType swingType,
 		HumanoidArm usingArm,
@@ -300,7 +369,6 @@ public final class HeldToolChoreographer {
 		float subtleBob = Mth.sin(gaitPhaseRad * 2.0f);
 		float slowBreath = Mth.sin(simTime * 1.85f);
 
-		// Right arm tool choreography (side = +1.0f)
 		boolean rightFishing = fishingCast && rightCat == CAT_FISHING_ROD && (mainArm == HumanoidArm.RIGHT || leftCat != CAT_FISHING_ROD);
 		applyArmTool(
 			true, rightCat, rightIsItemPose, rightFreeWeight,
@@ -308,7 +376,6 @@ public final class HeldToolChoreographer {
 			subtleBob, slowBreath, rightFishing
 		);
 
-		// Left arm tool choreography (side = -1.0f)
 		boolean leftFishing = fishingCast && leftCat == CAT_FISHING_ROD && !rightFishing;
 		applyArmTool(
 			false, leftCat, leftIsItemPose, leftFreeWeight,
@@ -316,27 +383,54 @@ public final class HeldToolChoreographer {
 			-subtleBob, slowBreath, leftFishing
 		);
 
-		// Progressive biomechanical actions during continuous item use (bow, spear, trident, spyglass, block, eat, drink, brush, horn)
+		applyContinuousItemUse(rightCat, leftCat, rightFreeWeight, leftFreeWeight, simTime, usingArm, useAnim, useTicks);
+
+		float safeDt = HydrostatMath.sanitizeDt(dt, MuscleJoint.MAX_DT);
+		stepActionSequencer(
+			rightRawItemCat, leftRawItemCat, swingArm, isNewSwing, swingType,
+			usingArm, targetImpactWeight, targetingMob, targetingBlock, safeDt
+		);
+
+		if (this.actionActive && this.actionArm != null) {
+			applyActiveActionPose(rightIsItemPose, leftIsItemPose, lookPitchRad, headYawRelRad);
+		}
+
+		this.torsoPitchBonus = clamp(this.torsoPitchBonus, -0.26f, 0.32f);
+		this.torsoYawBonus = clamp(this.torsoYawBonus, -0.36f, 0.36f);
+		this.torsoRollBonus = clamp(this.torsoRollBonus, -0.18f, 0.18f);
+		this.torsoSquashBonus = clamp(this.torsoSquashBonus, -0.40f, 1.25f);
+		this.torsoZOffBonus = clamp(this.torsoZOffBonus, -1.25f, 0.85f);
+		this.headPitchBonus = clamp(this.headPitchBonus, -0.18f, 0.18f);
+		this.headRollBonus = clamp(this.headRollBonus, -0.14f, 0.14f);
+	}
+
+	private void applyContinuousItemUse(
+		int rightCat,
+		int leftCat,
+		float rightFreeWeight,
+		float leftFreeWeight,
+		float simTime,
+		HumanoidArm usingArm,
+		ItemUseAnimation useAnim,
+		float useTicks
+	) {
 		ItemUseAnimation safeUseAnim = (usingArm != null && useAnim != null) ? useAnim : ItemUseAnimation.NONE;
 		if (usingArm != null && safeUseAnim != ItemUseAnimation.NONE) {
 			float useSide = usingArm == HumanoidArm.RIGHT ? 1.0f : -1.0f;
 			float ramp = smoothstep(0.0f, 6.0f, useTicks);
 			switch (safeUseAnim) {
 				case SPYGLASS -> {
-					// Calm, focused spyglass stance: subtle head tilt into eyepiece + steady torso
 					this.headRollBonus += useSide * 0.065f * ramp;
 					this.headPitchBonus += -0.040f * ramp;
 					this.torsoPitchBonus += 0.045f * ramp;
 					this.torsoYawBonus += useSide * 0.075f * ramp;
 				}
 				case SPEAR, TRIDENT -> {
-					// Progressive athletic wind-up: torso opens back, opposite arm counterbalances forward!
 					float charge = smoothstep(0.0f, 12.0f, useTicks);
 					this.torsoYawBonus += useSide * 0.25f * charge;
 					this.torsoPitchBonus += -0.095f * charge;
 					this.torsoRollBonus += useSide * 0.065f * charge;
 					this.torsoZOffBonus += 0.45f * charge;
-					// Opposite free arm reaches forward/outward to balance the throw/thrust
 					if (usingArm == HumanoidArm.RIGHT && leftCat != CAT_LOCKED) {
 						this.leftArmXRot = Mth.lerp(charge * leftFreeWeight, this.leftArmXRot, -0.58f);
 						this.leftArmZRot = Mth.lerp(charge * leftFreeWeight, this.leftArmZRot, -0.24f);
@@ -348,9 +442,8 @@ public final class HeldToolChoreographer {
 					}
 				}
 				case BOW -> {
-					// Progressive bow draw (0..20 ticks) with subtle peak-tension muscular quiver
 					float draw = clamp(useTicks / 20.0f, 0.0f, 1.0f);
-					float smoothDraw = draw * draw * (3.0f - 2.0f * draw);
+					float smoothDraw = HydrostatMath.smooth01(draw);
 					float tensionQuiver = draw > 0.90f ? (Mth.sin(simTime * 28.0f) * 0.008f * (draw - 0.90f) * 10.0f) : 0.0f;
 					this.torsoYawBonus += useSide * (0.24f * smoothDraw + tensionQuiver);
 					this.torsoPitchBonus += -0.055f * smoothDraw;
@@ -363,20 +456,17 @@ public final class HeldToolChoreographer {
 					this.torsoSquashBonus += 0.35f * load;
 				}
 				case BLOCK -> {
-					// Defensive brace: subtle crouch compression + shield shoulder forward
 					this.torsoYawBonus += -useSide * 0.20f * ramp;
 					this.torsoPitchBonus += 0.08f * ramp;
 					this.torsoRollBonus += -useSide * 0.035f * ramp;
 					this.torsoSquashBonus += 0.55f * ramp;
 				}
 				case EAT -> {
-					// Rhythmic organic chewing nod
 					float chew = Mth.sin(useTicks * 1.45f) * 0.065f * ramp;
 					this.headPitchBonus += 0.04f * ramp + chew;
 					this.torsoPitchBonus += 0.03f * ramp + chew * 0.35f;
 				}
 				case DRINK -> {
-					// Tilt head gently back while sipping
 					float sip = Mth.sin(useTicks * 0.95f) * 0.035f * ramp;
 					this.headPitchBonus += -0.10f * ramp + sip;
 					this.torsoPitchBonus += -0.045f * ramp;
@@ -395,7 +485,6 @@ public final class HeldToolChoreographer {
 				}
 			}
 		} else if (this.prevUseAnim != ItemUseAnimation.NONE && this.prevUseArm != null && this.prevUseTicks >= 4.0f) {
-			// Release follow-through impulse when letting go of a charged bow, spear, or trident!
 			float relSide = this.prevUseArm == HumanoidArm.RIGHT ? 1.0f : -1.0f;
 			float relPower = clamp(this.prevUseTicks / 14.0f, 0.35f, 1.0f);
 			if (this.prevUseAnim == ItemUseAnimation.SPEAR || this.prevUseAnim == ItemUseAnimation.TRIDENT) {
@@ -410,21 +499,28 @@ public final class HeldToolChoreographer {
 		this.prevUseAnim = safeUseAnim;
 		this.prevUseTicks = safeUseAnim != ItemUseAnimation.NONE ? useTicks : 0.0f;
 		this.prevUseArm = safeUseAnim != ItemUseAnimation.NONE ? usingArm : null;
+	}
 
-		// Continuous procedural per-tool action sequencer (replaces Vanilla's abrupt 6-tick whip swing):
-		// chains repeated swings seamlessly and blends smoothly back into idle/walk/sprint carry when stopping.
-		float safeDt = (!Float.isFinite(dt) || dt < 0.0f) ? 0.0f : Math.min(dt, MuscleJoint.MAX_DT);
+	private void stepActionSequencer(
+		int rightRawItemCat,
+		int leftRawItemCat,
+		HumanoidArm swingArm,
+		boolean isNewSwing,
+		SwingAnimationType swingType,
+		HumanoidArm usingArm,
+		float targetImpactWeight,
+		boolean targetingMob,
+		boolean targetingBlock,
+		float safeDt
+	) {
 		this.timeSinceLastSwing = Math.min(99.0f, this.timeSinceLastSwing + safeDt);
 
-		if (isNewSwing && swingArm != null && swingType != SwingAnimationType.NONE && swingType != SwingAnimationType.STAB) {
+		if (isNewSwing && swingArm != null && swingArm != usingArm
+			&& swingType != SwingAnimationType.NONE && swingType != SwingAnimationType.STAB) {
 			int swungItemCat = swingArm == HumanoidArm.RIGHT ? rightRawItemCat : leftRawItemCat;
 			boolean isChained = this.actionActive && this.actionArm == swingArm && this.actionCategory == swungItemCat;
 			if (swungItemCat == CAT_SWORD) {
-				if (this.timeSinceLastSwing < 0.85f) {
-					this.swordComboBackhand = !this.swordComboBackhand;
-				} else {
-					this.swordComboBackhand = false;
-				}
+				this.swordComboBackhand = this.timeSinceLastSwing < 0.85f && !this.swordComboBackhand;
 			}
 			this.actionActive = true;
 			this.actionChained = isChained;
@@ -438,7 +534,6 @@ public final class HeldToolChoreographer {
 			this.actionDuration = getActionDuration(swungItemCat, this.actionBlockPlace);
 			this.timeSinceLastSwing = 0.0f;
 
-			// One-frame torso counterweight impulse on fresh swing initiation
 			float swingSide = swingArm == HumanoidArm.RIGHT ? 1.0f : -1.0f;
 			float impScale = getActionImpulseScale(swungItemCat, this.actionBlockPlace) * this.actionImpactWeight * (targetingMob ? 1.18f : 1.0f);
 			float yawSign = (swungItemCat == CAT_SWORD && this.swordComboBackhand) ? 1.0f : -1.0f;
@@ -446,7 +541,6 @@ public final class HeldToolChoreographer {
 			this.swingYawImpulse += (swungItemCat == CAT_FISHING_ROD ? 0.34f : 0.65f * yawSign) * swingSide * impScale;
 			this.swingRollImpulse += (swungItemCat == CAT_FISHING_ROD ? 0.14f : 0.32f * yawSign) * swingSide * impScale;
 		} else if (this.actionActive) {
-			// Cancel smoothly if the player starts using a locked item (bow/shield/spyglass) on the same arm
 			if (usingArm != null && usingArm == this.actionArm) {
 				this.actionActive = false;
 			} else {
@@ -457,422 +551,403 @@ public final class HeldToolChoreographer {
 				}
 			}
 		}
+	}
 
-		if (this.actionActive && this.actionArm != null) {
-			float p = clamp(this.actionTime / Math.max(0.10f, this.actionDuration), 0.0f, 1.0f);
-			float swingSide = this.actionArm == HumanoidArm.RIGHT ? 1.0f : -1.0f;
-			int cat = this.actionCategory;
-			float impactMult = this.actionImpactWeight;
+	private void applyActiveActionPose(
+		boolean rightIsItemPose,
+		boolean leftIsItemPose,
+		float lookPitchRad,
+		float headYawRelRad
+	) {
+		float p = clamp(this.actionTime / Math.max(0.10f, this.actionDuration), 0.0f, 1.0f);
+		float swingSide = this.actionArm == HumanoidArm.RIGHT ? 1.0f : -1.0f;
+		int cat = this.actionCategory;
+		float impactMult = this.actionImpactWeight;
 
-			// Smooth entry envelope (faster when chaining mid-swing) and gentle organic decay back into idle/walk/sprint carry
-			float enterW = this.actionChained ? smoothstep(0.0f, 0.08f, p) : smoothstep(0.0f, 0.14f, p);
-			float exitW = 1.0f - smoothstep(0.68f, 1.0f, p);
-			float actionEnv = enterW * exitW;
+		float enterW = this.actionChained ? smoothstep(0.0f, 0.08f, p) : smoothstep(0.0f, 0.14f, p);
+		float exitW = 1.0f - smoothstep(0.68f, 1.0f, p);
+		float actionEnv = enterW * exitW;
 
-			// Pose targets for the active arm (absolute procedural arm angles replacing Vanilla's whip!)
-			float actArmX = 0.0f;
-			float actArmY = 0.0f;
-			float actArmZ = 0.0f;
-			float actArmXOff = 0.0f;
-			float actArmZOff = 0.0f;
+		this.actArmX = 0.0f;
+		this.actArmY = 0.0f;
+		this.actArmZ = 0.0f;
+		this.actArmXOff = 0.0f;
+		this.actArmZOff = 0.0f;
+		this.actTorsoPitch = 0.0f;
+		this.actTorsoYaw = 0.0f;
+		this.actTorsoRoll = 0.0f;
+		this.actTorsoZOff = 0.0f;
+		this.actTorsoSquash = 0.0f;
 
-			float actTorsoPitch = 0.0f;
-			float actTorsoYaw = 0.0f;
-			float actTorsoRoll = 0.0f;
-			float actTorsoZOff = 0.0f;
-			float actTorsoSquash = 0.0f;
+		if (this.actionBlockPlace) {
+			float peakP = this.actionChained ? 0.24f : 0.36f;
+			float reach = p < peakP ? smoothstep(0.0f, peakP, p) : (1.0f - smoothstep(peakP, 1.0f, p));
+			float aimPitch = clamp(lookPitchRad, -1.15f, 1.15f);
+			float aimYaw = clamp(headYawRelRad, -0.95f, 0.95f);
 
-			if (this.actionBlockPlace) {
-				// Look-directed procedural block placement: smoothly reaches along 3D gaze, places, and settles back
-				float reach = p < 0.36f
-					? smoothstep(0.0f, 0.36f, p)
-					: (1.0f - smoothstep(0.36f, 1.0f, p));
-				float aimPitch = clamp(lookPitchRad, -1.15f, 1.15f);
-				float aimYaw = clamp(headYawRelRad, -0.95f, 0.95f);
+			this.actArmX = -1.42f + aimPitch * 0.90f;
+			this.actArmY = clamp(-aimYaw * 0.72f - swingSide * 0.15f, -0.82f, 0.82f);
+			this.actArmZ = swingSide * (0.14f - Math.max(0.0f, aimPitch) * 0.10f);
+			this.actArmXOff = -swingSide * 0.30f - aimYaw * 0.55f;
+			this.actArmZOff = -1.75f * Mth.cos(aimPitch * 0.72f);
 
-				actArmX = -1.42f + aimPitch * 0.90f;
-				actArmY = clamp(-aimYaw * 0.72f - swingSide * 0.15f, -0.82f, 0.82f);
-				actArmZ = swingSide * (0.14f - Math.max(0.0f, aimPitch) * 0.10f);
-				actArmXOff = -swingSide * 0.30f - aimYaw * 0.55f;
-				actArmZOff = -1.75f * Mth.cos(aimPitch * 0.72f);
-
-				actTorsoPitch = (0.07f + aimPitch * 0.10f) * reach;
-				actTorsoYaw = (-0.07f * swingSide + aimYaw * 0.14f) * reach;
-				actTorsoRoll = -0.03f * swingSide * reach;
-				actTorsoZOff = -0.45f * reach;
-				actionEnv = reach;
-			} else {
-				switch (cat) {
-					case CAT_SWORD -> {
-						// Natural swordsmanship: crisp diagonal slash, holds follow-through, then smoothly rotates blade back to rest
-						if (!this.swordComboBackhand) {
-							if (p < 0.20f) {
-								float u = smoothstep(0.0f, 0.20f, p);
-								actArmX = Mth.lerp(u, -0.35f, -1.78f);
-								actArmY = Mth.lerp(u, 0.0f, 0.28f) * swingSide;
-								actArmZ = Mth.lerp(u, 0.15f, 0.62f) * swingSide;
-								actArmZOff = Mth.lerp(u, 0.0f, 0.45f);
-								actTorsoYaw = 0.16f * swingSide * u;
-								actTorsoPitch = -0.05f * u;
-							} else if (p < 0.48f) {
-								float u = easeOutCubic((p - 0.20f) / 0.28f);
-								actArmX = Mth.lerp(u, -1.78f, -0.52f);
-								actArmY = Mth.lerp(u, 0.28f, -0.88f) * swingSide;
-								actArmZ = Mth.lerp(u, 0.62f, -0.16f) * swingSide;
-								actArmZOff = Mth.lerp(u, 0.45f, -1.35f);
-								actTorsoYaw = Mth.lerp(u, 0.16f, -0.28f) * swingSide;
-								actTorsoPitch = Mth.lerp(u, -0.05f, 0.14f);
-								actTorsoRoll = -0.10f * swingSide * u;
-								actTorsoZOff = -0.55f * u;
-							} else {
-								// Blade turns & settles smoothly back toward natural carry (exitW blends seamlessly into carry!)
-								float u = smoothstep(0.48f, 1.0f, p);
-								actArmX = Mth.lerp(u, -0.52f, -0.12f);
-								actArmY = Mth.lerp(u, -0.88f, -0.10f) * swingSide;
-								actArmZ = Mth.lerp(u, -0.16f, 0.24f) * swingSide;
-								actArmZOff = Mth.lerp(u, -1.35f, 0.0f);
-								actTorsoYaw = Mth.lerp(u, -0.28f, 0.0f) * swingSide;
-								actTorsoPitch = Mth.lerp(u, 0.14f, 0.0f);
-								actTorsoRoll = Mth.lerp(u, -0.10f, 0.0f) * swingSide;
-								actTorsoZOff = Mth.lerp(u, -0.55f, 0.0f);
-							}
-						} else {
-							// Chained backhand: sweeps straight out from the across-chest follow-through!
-							if (p < 0.18f) {
-								float u = smoothstep(0.0f, 0.18f, p);
-								actArmX = Mth.lerp(u, -0.52f, -0.78f);
-								actArmY = Mth.lerp(u, -0.78f, -0.92f) * swingSide;
-								actArmZ = Mth.lerp(u, -0.12f, -0.18f) * swingSide;
-								actTorsoYaw = -0.20f * swingSide * u;
-							} else if (p < 0.48f) {
-								float u = easeOutCubic((p - 0.18f) / 0.30f);
-								actArmX = Mth.lerp(u, -0.78f, -1.38f);
-								actArmY = Mth.lerp(u, -0.92f, 0.62f) * swingSide;
-								actArmZ = Mth.lerp(u, -0.18f, 0.66f) * swingSide;
-								actArmZOff = Mth.lerp(u, 0.25f, -1.15f);
-								actTorsoYaw = Mth.lerp(u, -0.20f, 0.24f) * swingSide;
-								actTorsoPitch = 0.10f * u;
-								actTorsoRoll = 0.09f * swingSide * u;
-								actTorsoZOff = -0.45f * u;
-							} else {
-								float u = smoothstep(0.48f, 1.0f, p);
-								actArmX = Mth.lerp(u, -1.38f, -0.15f);
-								actArmY = Mth.lerp(u, 0.62f, 0.0f) * swingSide;
-								actArmZ = Mth.lerp(u, 0.66f, 0.18f) * swingSide;
-								actArmZOff = Mth.lerp(u, -1.15f, 0.0f);
-								actTorsoYaw = Mth.lerp(u, 0.24f, 0.0f) * swingSide;
-								actTorsoPitch = Mth.lerp(u, 0.10f, 0.0f);
-								actTorsoRoll = Mth.lerp(u, 0.09f, 0.0f) * swingSide;
-								actTorsoZOff = Mth.lerp(u, -0.45f, 0.0f);
-							}
-						}
-					}
-					case CAT_PICKAXE -> {
-						// Pure vertical pickaxe motion: high overhead lift -> straight downward strike -> rock recoil -> smooth recovery
-						if (p < 0.28f) {
-							float u = smoothstep(0.0f, 0.28f, p);
-							actArmX = Mth.lerp(u, -0.45f, -2.55f);
-							actArmZ = 0.08f * swingSide * u;
-							actArmZOff = 0.55f * u;
-							actTorsoPitch = -0.11f * u;
-							actTorsoYaw = 0.08f * swingSide * u;
-						} else if (p < 0.52f) {
-							float u = easeOutCubic((p - 0.28f) / 0.24f);
-							actArmX = Mth.lerp(u, -2.55f, -0.35f);
-							actArmZ = Mth.lerp(u, 0.08f, 0.03f) * swingSide;
-							actArmZOff = Mth.lerp(u, 0.55f, -1.20f);
-							actTorsoPitch = Mth.lerp(u, -0.11f, 0.24f * clamp(impactMult, 0.7f, 1.35f));
-							actTorsoYaw = Mth.lerp(u, 0.08f, -0.12f) * swingSide;
-							actTorsoSquash = 0.45f * u * impactMult;
-							actTorsoZOff = -0.45f * u;
-						} else {
-							// Subtle hard-rock rebound then smooth return (chains seamlessly into next lift!)
-							float u = smoothstep(0.52f, 1.0f, p);
-							float rebound = Mth.sin(clamp((p - 0.52f) / 0.20f, 0.0f, 1.0f) * Mth.PI) * 0.22f * clamp(impactMult - 0.7f, 0.0f, 0.9f);
-							actArmX = Mth.lerp(u, -0.35f, -0.18f) - rebound;
-							actArmZ = 0.05f * swingSide * (1.0f - u);
-							actArmZOff = Mth.lerp(u, -1.20f, 0.0f);
-							actTorsoPitch = Mth.lerp(u, 0.22f, 0.0f);
-							actTorsoYaw = Mth.lerp(u, -0.12f, 0.0f) * swingSide;
-							actTorsoSquash = Mth.lerp(u, 0.40f, 0.0f);
-						}
-					}
-					case CAT_AXE -> {
-						// Context-aware Axe:
-						// - Chopping a block -> true horizontal sideways lumberjack cleave (blade laid flat ~93 deg inward)
-						// - Combat attack (mob / air) -> heavy top-down overhead cleave with strong body impact!
-						if (this.actionTargetingBlock && !this.actionTargetingMob) {
-							if (p < 0.28f) {
-								float u = smoothstep(0.0f, 0.28f, p);
-								actArmX = Mth.lerp(u, -0.35f, -1.54f);
-								actArmY = Mth.lerp(u, 0.0f, 0.76f) * swingSide;
-								actArmZ = Mth.lerp(u, 0.16f, -1.60f) * swingSide;
-								actArmXOff = -0.68f * swingSide * u;
-								actArmZOff = 0.55f * u;
-								actTorsoYaw = 0.30f * swingSide * u;
-								actTorsoRoll = 0.12f * swingSide * u;
-								actTorsoPitch = -0.05f * u;
-							} else if (p < 0.56f) {
-								float u = easeOutCubic((p - 0.28f) / 0.28f);
-								actArmX = Mth.lerp(u, -1.54f, -1.42f);
-								actArmY = Mth.lerp(u, 0.76f, -1.10f) * swingSide;
-								actArmZ = Mth.lerp(u, -1.60f, -1.64f) * swingSide;
-								actArmXOff = Mth.lerp(u, -0.68f, 0.78f) * swingSide;
-								actArmZOff = Mth.lerp(u, 0.55f, -1.35f);
-								actTorsoYaw = Mth.lerp(u, 0.30f, -0.36f) * swingSide;
-								actTorsoRoll = Mth.lerp(u, 0.12f, -0.14f) * swingSide;
-								actTorsoPitch = Mth.lerp(u, -0.05f, 0.15f);
-								actTorsoSquash = 0.40f * u * impactMult;
-								actTorsoZOff = -0.55f * u;
-							} else {
-								float u = smoothstep(0.56f, 1.0f, p);
-								actArmX = Mth.lerp(u, -1.42f, -0.15f);
-								actArmY = Mth.lerp(u, -1.10f, 0.0f) * swingSide;
-								actArmZ = Mth.lerp(u, -1.64f, 0.18f) * swingSide;
-								actArmXOff = Mth.lerp(u, 0.78f, 0.0f) * swingSide;
-								actArmZOff = Mth.lerp(u, -1.35f, 0.0f);
-								actTorsoYaw = Mth.lerp(u, -0.36f, 0.0f) * swingSide;
-								actTorsoRoll = Mth.lerp(u, -0.14f, 0.0f) * swingSide;
-								actTorsoPitch = Mth.lerp(u, 0.15f, 0.0f);
-							}
-						} else {
-							// Heavy top-down combat chop with visceral impact
-							if (p < 0.28f) {
-								float u = smoothstep(0.0f, 0.28f, p);
-								actArmX = Mth.lerp(u, -0.35f, -2.65f);
-								actArmY = 0.12f * swingSide * u;
-								actArmZ = 0.22f * swingSide * u;
-								actArmZOff = 0.65f * u;
-								actTorsoPitch = -0.14f * u;
-								actTorsoYaw = 0.14f * swingSide * u;
-							} else if (p < 0.54f) {
-								float u = easeOutCubic((p - 0.28f) / 0.26f);
-								actArmX = Mth.lerp(u, -2.65f, -0.22f);
-								actArmY = Mth.lerp(u, 0.12f, -0.24f) * swingSide;
-								actArmZ = Mth.lerp(u, 0.22f, -0.08f) * swingSide;
-								actArmZOff = Mth.lerp(u, 0.65f, -1.50f);
-								actTorsoPitch = Mth.lerp(u, -0.14f, 0.28f);
-								actTorsoYaw = Mth.lerp(u, 0.14f, -0.20f) * swingSide;
-								actTorsoRoll = -0.10f * swingSide * u;
-								actTorsoSquash = 0.78f * u * impactMult;
-								actTorsoZOff = -0.72f * u;
-							} else {
-								float u = smoothstep(0.54f, 1.0f, p);
-								actArmX = Mth.lerp(u, -0.22f, -0.12f);
-								actArmY = Mth.lerp(u, -0.24f, 0.0f) * swingSide;
-								actArmZ = Mth.lerp(u, -0.08f, 0.16f) * swingSide;
-								actArmZOff = Mth.lerp(u, -1.50f, 0.0f);
-								actTorsoPitch = Mth.lerp(u, 0.28f, 0.0f);
-								actTorsoYaw = Mth.lerp(u, -0.20f, 0.0f) * swingSide;
-								actTorsoRoll = Mth.lerp(u, -0.10f, 0.0f) * swingSide;
-								actTorsoSquash = Mth.lerp(u, 0.72f, 0.0f);
-							}
-						}
-					}
-					case CAT_MACE -> {
-						// Heavy overhead slam: lifts high above head -> smashes straight down with heavy body compression
-						if (p < 0.32f) {
-							float u = smoothstep(0.0f, 0.32f, p);
-							actArmX = Mth.lerp(u, -0.30f, -2.72f);
-							actArmZ = 0.16f * swingSide * u;
-							actArmZOff = 0.70f * u;
-							actTorsoPitch = -0.14f * u;
-						} else if (p < 0.56f) {
-							float u = easeOutCubic((p - 0.32f) / 0.24f);
-							actArmX = Mth.lerp(u, -2.72f, -0.24f);
-							actArmZ = Mth.lerp(u, 0.16f, 0.06f) * swingSide;
-							actArmZOff = Mth.lerp(u, 0.70f, -1.45f);
-							actTorsoPitch = Mth.lerp(u, -0.14f, 0.28f);
-							actTorsoSquash = 0.85f * u * impactMult;
-							actTorsoZOff = -0.65f * u;
-						} else {
-							float u = smoothstep(0.56f, 1.0f, p);
-							actArmX = Mth.lerp(u, -0.24f, -0.10f);
-							actArmZOff = Mth.lerp(u, -1.45f, 0.0f);
-							actTorsoPitch = Mth.lerp(u, 0.28f, 0.0f);
-							actTorsoSquash = Mth.lerp(u, 0.80f, 0.0f);
-						}
-					}
-					case CAT_HOE -> {
-						// Hoe: lifts forward -> drives blade down into the soil -> drags back toward hip -> relaxes
-						if (p < 0.22f) {
-							float u = smoothstep(0.0f, 0.22f, p);
-							actArmX = Mth.lerp(u, -0.35f, -1.88f);
-							actArmZ = 0.10f * swingSide * u;
-							actArmZOff = -0.45f * u;
-							actTorsoPitch = -0.05f * u;
-						} else if (p < 0.48f) {
-							float u = easeOutCubic((p - 0.22f) / 0.26f);
-							actArmX = Mth.lerp(u, -1.88f, -0.55f);
-							actArmZ = 0.12f * swingSide;
-							actArmZOff = Mth.lerp(u, -0.45f, -1.45f);
-							actTorsoPitch = Mth.lerp(u, -0.05f, 0.22f);
-							actTorsoZOff = -0.40f * u;
-						} else if (p < 0.78f) {
-							// Drag / pull tilled soil back toward the body
-							float u = smoothstep(0.48f, 0.78f, p);
-							actArmX = Mth.lerp(u, -0.55f, 0.16f);
-							actArmY = Mth.lerp(u, 0.0f, -0.22f) * swingSide;
-							actArmZ = Mth.lerp(u, 0.12f, 0.18f) * swingSide;
-							actArmZOff = Mth.lerp(u, -1.45f, 0.85f);
-							actTorsoPitch = Mth.lerp(u, 0.22f, 0.06f);
-							actTorsoYaw = -0.14f * swingSide * u;
-						} else {
-							float u = smoothstep(0.78f, 1.0f, p);
-							actArmX = Mth.lerp(u, 0.16f, 0.0f);
-							actArmY = Mth.lerp(u, -0.22f, 0.0f) * swingSide;
-							actArmZOff = Mth.lerp(u, 0.85f, 0.0f);
-							actTorsoPitch = Mth.lerp(u, 0.06f, 0.0f);
-							actTorsoYaw = Mth.lerp(u, -0.14f, 0.0f) * swingSide;
-						}
-					}
-					case CAT_SHOVEL -> {
-						// Shovel: digs low into the ground -> scoops UP into the air and tosses dirt out to the side!
-						if (p < 0.24f) {
-							float u = smoothstep(0.0f, 0.24f, p);
-							actArmX = Mth.lerp(u, -0.20f, -0.46f);
-							actArmY = -0.14f * swingSide * u;
-							actArmZ = 0.08f * swingSide * u;
-							actArmZOff = -1.30f * u;
-							actTorsoPitch = 0.20f * u;
-							actTorsoYaw = -0.10f * swingSide * u;
-						} else if (p < 0.60f) {
-							float u = easeOutCubic((p - 0.24f) / 0.36f);
-							actArmX = Mth.lerp(u, -0.46f, -1.96f);
-							actArmY = Mth.lerp(u, -0.14f, 0.54f) * swingSide;
-							actArmZ = Mth.lerp(u, 0.08f, 0.72f) * swingSide;
-							actArmXOff = -0.58f * swingSide * u;
-							actArmZOff = Mth.lerp(u, -1.30f, -0.25f);
-							actTorsoPitch = Mth.lerp(u, 0.20f, -0.08f);
-							actTorsoYaw = Mth.lerp(u, -0.10f, 0.20f) * swingSide;
-							actTorsoRoll = 0.10f * swingSide * u;
-						} else {
-							float u = smoothstep(0.60f, 1.0f, p);
-							actArmX = Mth.lerp(u, -1.96f, -0.15f);
-							actArmY = Mth.lerp(u, 0.54f, 0.0f) * swingSide;
-							actArmZ = Mth.lerp(u, 0.72f, 0.14f) * swingSide;
-							actArmXOff = Mth.lerp(u, -0.58f, 0.0f) * swingSide;
-							actArmZOff = Mth.lerp(u, -0.25f, 0.0f);
-							actTorsoPitch = Mth.lerp(u, -0.08f, 0.0f);
-							actTorsoYaw = Mth.lerp(u, 0.20f, 0.0f) * swingSide;
-							actTorsoRoll = Mth.lerp(u, 0.10f, 0.0f) * swingSide;
-						}
-					}
-					case CAT_POLEARM -> {
-						// Trident / Polearm: Spear-like heavy long-shaft thrust — quick coiled pull-back -> fast linear lunge -> weighted hold & recovery
-						if (p < 0.16f) {
-							float u = smoothstep(0.0f, 0.16f, p);
-							actArmX = Mth.lerp(u, -0.40f, -0.82f);
-							actArmY = 0.24f * swingSide * u;
-							actArmZ = 0.34f * swingSide * u;
-							actArmZOff = 1.55f * u;
-							actTorsoYaw = 0.26f * swingSide * u;
-							actTorsoPitch = 0.06f * u;
-							actTorsoRoll = 0.06f * swingSide * u;
-						} else if (p < 0.38f) {
-							float u = easeOutCubic((p - 0.16f) / 0.22f);
-							actArmX = Mth.lerp(u, -0.82f, -1.52f);
-							actArmY = Mth.lerp(u, 0.24f, -0.20f) * swingSide;
-							actArmZ = Mth.lerp(u, 0.34f, 0.10f) * swingSide;
-							actArmZOff = Mth.lerp(u, 1.55f, -2.35f);
-							actTorsoYaw = Mth.lerp(u, 0.26f, -0.24f) * swingSide;
-							actTorsoPitch = Mth.lerp(u, 0.06f, 0.16f);
-							actTorsoRoll = Mth.lerp(u, 0.06f, -0.08f) * swingSide;
-							actTorsoZOff = -0.85f * u;
-						} else {
-							// Heavy shaft momentum hold before smoothly drawing back
-							float u = smoothstep(0.38f, 1.0f, p);
-							actArmX = Mth.lerp(u, -1.52f, -0.25f);
-							actArmY = Mth.lerp(u, -0.20f, 0.0f) * swingSide;
-							actArmZ = Mth.lerp(u, 0.10f, 0.18f) * swingSide;
-							actArmZOff = Mth.lerp(u, -2.35f, 0.0f);
-							actTorsoYaw = Mth.lerp(u, -0.24f, 0.0f) * swingSide;
-							actTorsoPitch = Mth.lerp(u, 0.16f, 0.0f);
-							actTorsoRoll = Mth.lerp(u, -0.08f, 0.0f) * swingSide;
-							actTorsoZOff = Mth.lerp(u, -0.85f, 0.0f);
-						}
-					}
-					case CAT_FISHING_ROD -> {
-						// Elastic overhead whip cast -> holds forward rod stance
-						if (p < 0.24f) {
-							float u = smoothstep(0.0f, 0.24f, p);
-							actArmX = Mth.lerp(u, -0.40f, -2.15f);
-							actArmZ = 0.16f * swingSide * u;
-							actArmZOff = 0.55f * u;
-							actTorsoPitch = -0.10f * u;
-						} else if (p < 0.54f) {
-							float u = easeOutCubic((p - 0.24f) / 0.30f);
-							actArmX = Mth.lerp(u, -2.15f, -0.82f);
-							actArmZ = Mth.lerp(u, 0.16f, 0.08f) * swingSide;
-							actArmZOff = Mth.lerp(u, 0.55f, -0.90f);
-							actTorsoPitch = Mth.lerp(u, -0.10f, 0.10f);
-						} else {
-							float u = smoothstep(0.54f, 1.0f, p);
-							actArmX = Mth.lerp(u, -0.82f, -0.52f);
-							actArmZOff = Mth.lerp(u, -0.90f, -0.25f);
-							actTorsoPitch = Mth.lerp(u, 0.10f, 0.0f);
-						}
-					}
-					case CAT_UTILITY -> {
-						float u = p < 0.38f ? easeOutCubic(p / 0.38f) : (1.0f - smoothstep(0.38f, 1.0f, p));
-						actArmX = -1.28f;
-						actArmY = -0.34f * swingSide;
-						actArmZOff = -0.95f;
-						actTorsoPitch = 0.08f * u;
-						actTorsoYaw = -0.10f * swingSide * u;
-						actionEnv = u;
-					}
-					default -> {
-						// Bare hand / light item natural forward punch/reach
-						float u = p < 0.34f ? easeOutCubic(p / 0.34f) : (1.0f - smoothstep(0.34f, 1.0f, p));
-						actArmX = -1.42f;
-						actArmY = -0.24f * swingSide;
-						actArmZ = 0.08f * swingSide;
-						actArmZOff = -1.50f;
-						actTorsoPitch = 0.11f * u;
-						actTorsoYaw = -0.15f * swingSide * u;
-						actTorsoZOff = -0.45f * u;
-						actionEnv = u;
-					}
-				}
-			}
-
-			// Blend smoothly between underlying idle/walk/sprint carry pose and the active procedural tool animation
-			if (this.actionArm == HumanoidArm.RIGHT) {
-				this.rightArmXRot = Mth.lerp(actionEnv, this.rightArmXRot, actArmX);
-				this.rightArmYRot = Mth.lerp(actionEnv, this.rightArmYRot, actArmY);
-				this.rightArmZRot = Mth.lerp(actionEnv, this.rightArmZRot, actArmZ);
-				this.rightArmXOff = Mth.lerp(actionEnv, this.rightArmXOff, actArmXOff);
-				this.rightArmZOff = Mth.lerp(actionEnv, this.rightArmZOff, actArmZOff);
-				if (rightIsItemPose) {
-					this.rightLiftCancel = Math.max(this.rightLiftCancel, VANILLA_ITEM_HOLD_LIFT * actionEnv);
-				}
-			} else {
-				this.leftArmXRot = Mth.lerp(actionEnv, this.leftArmXRot, actArmX);
-				this.leftArmYRot = Mth.lerp(actionEnv, this.leftArmYRot, actArmY);
-				this.leftArmZRot = Mth.lerp(actionEnv, this.leftArmZRot, actArmZ);
-				this.leftArmXOff = Mth.lerp(actionEnv, this.leftArmXOff, actArmXOff);
-				this.leftArmZOff = Mth.lerp(actionEnv, this.leftArmZOff, actArmZOff);
-				if (leftIsItemPose) {
-					this.leftLiftCancel = Math.max(this.leftLiftCancel, VANILLA_ITEM_HOLD_LIFT * actionEnv);
-				}
-			}
-
-			float mobMult = this.actionTargetingMob ? 1.15f : 1.0f;
-			this.torsoPitchBonus += actTorsoPitch * mobMult;
-			this.torsoYawBonus += actTorsoYaw * mobMult;
-			this.torsoRollBonus += actTorsoRoll * mobMult;
-			this.torsoZOffBonus += actTorsoZOff * mobMult;
-			this.torsoSquashBonus += actTorsoSquash * mobMult;
+			this.actTorsoPitch = (0.07f + aimPitch * 0.10f) * reach;
+			this.actTorsoYaw = (-0.07f * swingSide + aimYaw * 0.14f) * reach;
+			this.actTorsoRoll = -0.03f * swingSide * reach;
+			this.actTorsoZOff = -0.45f * reach;
+			actionEnv = reach;
+		} else {
+			actionEnv = sampleToolActionKeyframes(cat, p, swingSide, impactMult, actionEnv);
 		}
 
-		this.torsoPitchBonus = clamp(this.torsoPitchBonus, -0.26f, 0.32f);
-		this.torsoYawBonus = clamp(this.torsoYawBonus, -0.36f, 0.36f);
-		this.torsoRollBonus = clamp(this.torsoRollBonus, -0.18f, 0.18f);
-		this.torsoSquashBonus = clamp(this.torsoSquashBonus, -0.40f, 1.25f);
-		this.torsoZOffBonus = clamp(this.torsoZOffBonus, -1.25f, 0.85f);
-		this.headPitchBonus = clamp(this.headPitchBonus, -0.18f, 0.18f);
-		this.headRollBonus = clamp(this.headRollBonus, -0.14f, 0.14f);
+		if (this.actionArm == HumanoidArm.RIGHT) {
+			this.rightArmXRot = Mth.lerp(actionEnv, this.rightArmXRot, this.actArmX);
+			this.rightArmYRot = Mth.lerp(actionEnv, this.rightArmYRot, this.actArmY);
+			this.rightArmZRot = Mth.lerp(actionEnv, this.rightArmZRot, this.actArmZ);
+			this.rightArmXOff = Mth.lerp(actionEnv, this.rightArmXOff, this.actArmXOff);
+			this.rightArmZOff = Mth.lerp(actionEnv, this.rightArmZOff, this.actArmZOff);
+			if (rightIsItemPose) {
+				this.rightLiftCancel = Math.max(this.rightLiftCancel, VANILLA_ITEM_HOLD_LIFT * actionEnv);
+			}
+		} else {
+			this.leftArmXRot = Mth.lerp(actionEnv, this.leftArmXRot, this.actArmX);
+			this.leftArmYRot = Mth.lerp(actionEnv, this.leftArmYRot, this.actArmY);
+			this.leftArmZRot = Mth.lerp(actionEnv, this.leftArmZRot, this.actArmZ);
+			this.leftArmXOff = Mth.lerp(actionEnv, this.leftArmXOff, this.actArmXOff);
+			this.leftArmZOff = Mth.lerp(actionEnv, this.leftArmZOff, this.actArmZOff);
+			if (leftIsItemPose) {
+				this.leftLiftCancel = Math.max(this.leftLiftCancel, VANILLA_ITEM_HOLD_LIFT * actionEnv);
+			}
+		}
+
+		float mobMult = this.actionTargetingMob ? 1.15f : 1.0f;
+		this.torsoPitchBonus += this.actTorsoPitch * mobMult;
+		this.torsoYawBonus += this.actTorsoYaw * mobMult;
+		this.torsoRollBonus += this.actTorsoRoll * mobMult;
+		this.torsoZOffBonus += this.actTorsoZOff * mobMult;
+		this.torsoSquashBonus += this.actTorsoSquash * mobMult;
+	}
+
+	private float sampleToolActionKeyframes(int cat, float p, float swingSide, float impactMult, float defaultEnv) {
+		switch (cat) {
+			case CAT_SWORD -> {
+				if (!this.swordComboBackhand) {
+					if (p < 0.20f) {
+						float u = smoothstep(0.0f, 0.20f, p);
+						this.actArmX = Mth.lerp(u, -0.35f, -1.78f);
+						this.actArmY = Mth.lerp(u, 0.0f, 0.28f) * swingSide;
+						this.actArmZ = Mth.lerp(u, 0.15f, 0.62f) * swingSide;
+						this.actArmZOff = Mth.lerp(u, 0.0f, 0.45f);
+						this.actTorsoYaw = 0.16f * swingSide * u;
+						this.actTorsoPitch = -0.05f * u;
+					} else if (p < 0.48f) {
+						float u = easeOutCubic((p - 0.20f) / 0.28f);
+						this.actArmX = Mth.lerp(u, -1.78f, -0.52f);
+						this.actArmY = Mth.lerp(u, 0.28f, -0.88f) * swingSide;
+						this.actArmZ = Mth.lerp(u, 0.62f, -0.16f) * swingSide;
+						this.actArmZOff = Mth.lerp(u, 0.45f, -1.35f);
+						this.actTorsoYaw = Mth.lerp(u, 0.16f, -0.28f) * swingSide;
+						this.actTorsoPitch = Mth.lerp(u, -0.05f, 0.14f);
+						this.actTorsoRoll = -0.10f * swingSide * u;
+						this.actTorsoZOff = -0.55f * u;
+					} else {
+						float u = smoothstep(0.48f, 1.0f, p);
+						this.actArmX = Mth.lerp(u, -0.52f, -0.12f);
+						this.actArmY = Mth.lerp(u, -0.88f, -0.10f) * swingSide;
+						this.actArmZ = Mth.lerp(u, -0.16f, 0.24f) * swingSide;
+						this.actArmZOff = Mth.lerp(u, -1.35f, 0.0f);
+						this.actTorsoYaw = Mth.lerp(u, -0.28f, 0.0f) * swingSide;
+						this.actTorsoPitch = Mth.lerp(u, 0.14f, 0.0f);
+						this.actTorsoRoll = Mth.lerp(u, -0.10f, 0.0f) * swingSide;
+						this.actTorsoZOff = Mth.lerp(u, -0.55f, 0.0f);
+					}
+				} else {
+					if (p < 0.18f) {
+						float u = smoothstep(0.0f, 0.18f, p);
+						this.actArmX = Mth.lerp(u, -0.52f, -0.78f);
+						this.actArmY = Mth.lerp(u, -0.78f, -0.92f) * swingSide;
+						this.actArmZ = Mth.lerp(u, -0.12f, -0.18f) * swingSide;
+						this.actTorsoYaw = -0.20f * swingSide * u;
+					} else if (p < 0.48f) {
+						float u = easeOutCubic((p - 0.18f) / 0.30f);
+						this.actArmX = Mth.lerp(u, -0.78f, -1.38f);
+						this.actArmY = Mth.lerp(u, -0.92f, 0.62f) * swingSide;
+						this.actArmZ = Mth.lerp(u, -0.18f, 0.66f) * swingSide;
+						this.actArmZOff = Mth.lerp(u, 0.25f, -1.15f);
+						this.actTorsoYaw = Mth.lerp(u, -0.20f, 0.24f) * swingSide;
+						this.actTorsoPitch = 0.10f * u;
+						this.actTorsoRoll = 0.09f * swingSide * u;
+						this.actTorsoZOff = -0.45f * u;
+					} else {
+						float u = smoothstep(0.48f, 1.0f, p);
+						this.actArmX = Mth.lerp(u, -1.38f, -0.15f);
+						this.actArmY = Mth.lerp(u, 0.62f, 0.0f) * swingSide;
+						this.actArmZ = Mth.lerp(u, 0.66f, 0.18f) * swingSide;
+						this.actArmZOff = Mth.lerp(u, -1.15f, 0.0f);
+						this.actTorsoYaw = Mth.lerp(u, 0.24f, 0.0f) * swingSide;
+						this.actTorsoPitch = Mth.lerp(u, 0.10f, 0.0f);
+						this.actTorsoRoll = Mth.lerp(u, 0.09f, 0.0f) * swingSide;
+						this.actTorsoZOff = Mth.lerp(u, -0.45f, 0.0f);
+					}
+				}
+			}
+			case CAT_PICKAXE -> {
+				if (p < 0.28f) {
+					float u = smoothstep(0.0f, 0.28f, p);
+					this.actArmX = Mth.lerp(u, -0.45f, -2.55f);
+					this.actArmZ = 0.08f * swingSide * u;
+					this.actArmZOff = 0.55f * u;
+					this.actTorsoPitch = -0.11f * u;
+					this.actTorsoYaw = 0.08f * swingSide * u;
+				} else if (p < 0.52f) {
+					float u = easeOutCubic((p - 0.28f) / 0.24f);
+					this.actArmX = Mth.lerp(u, -2.55f, -0.35f);
+					this.actArmZ = Mth.lerp(u, 0.08f, 0.03f) * swingSide;
+					this.actArmZOff = Mth.lerp(u, 0.55f, -1.20f);
+					this.actTorsoPitch = Mth.lerp(u, -0.11f, 0.24f * clamp(impactMult, 0.7f, 1.35f));
+					this.actTorsoYaw = Mth.lerp(u, 0.08f, -0.12f) * swingSide;
+					this.actTorsoSquash = 0.45f * u * impactMult;
+					this.actTorsoZOff = -0.45f * u;
+				} else {
+					float u = smoothstep(0.52f, 1.0f, p);
+					float rebound = Mth.sin(clamp((p - 0.52f) / 0.20f, 0.0f, 1.0f) * Mth.PI) * 0.22f * clamp(impactMult - 0.7f, 0.0f, 0.9f);
+					this.actArmX = Mth.lerp(u, -0.35f, -0.18f) - rebound;
+					this.actArmZ = 0.05f * swingSide * (1.0f - u);
+					this.actArmZOff = Mth.lerp(u, -1.20f, 0.0f);
+					this.actTorsoPitch = Mth.lerp(u, 0.22f, 0.0f);
+					this.actTorsoYaw = Mth.lerp(u, -0.12f, 0.0f) * swingSide;
+					this.actTorsoSquash = Mth.lerp(u, 0.40f, 0.0f);
+				}
+			}
+			case CAT_AXE -> {
+				if (this.actionTargetingBlock && !this.actionTargetingMob) {
+					if (p < 0.28f) {
+						float u = smoothstep(0.0f, 0.28f, p);
+						this.actArmX = Mth.lerp(u, -0.35f, -1.54f);
+						this.actArmY = Mth.lerp(u, 0.0f, 0.76f) * swingSide;
+						this.actArmZ = Mth.lerp(u, 0.16f, -1.60f) * swingSide;
+						this.actArmXOff = -0.68f * swingSide * u;
+						this.actArmZOff = 0.55f * u;
+						this.actTorsoYaw = 0.30f * swingSide * u;
+						this.actTorsoRoll = 0.12f * swingSide * u;
+						this.actTorsoPitch = -0.05f * u;
+					} else if (p < 0.56f) {
+						float u = easeOutCubic((p - 0.28f) / 0.28f);
+						this.actArmX = Mth.lerp(u, -1.54f, -1.42f);
+						this.actArmY = Mth.lerp(u, 0.76f, -1.10f) * swingSide;
+						this.actArmZ = Mth.lerp(u, -1.60f, -1.64f) * swingSide;
+						this.actArmXOff = Mth.lerp(u, -0.68f, 0.78f) * swingSide;
+						this.actArmZOff = Mth.lerp(u, 0.55f, -1.35f);
+						this.actTorsoYaw = Mth.lerp(u, 0.30f, -0.36f) * swingSide;
+						this.actTorsoRoll = Mth.lerp(u, 0.12f, -0.14f) * swingSide;
+						this.actTorsoPitch = Mth.lerp(u, -0.05f, 0.15f);
+						this.actTorsoSquash = 0.40f * u * impactMult;
+						this.actTorsoZOff = -0.55f * u;
+					} else {
+						float u = smoothstep(0.56f, 1.0f, p);
+						this.actArmX = Mth.lerp(u, -1.42f, -0.15f);
+						this.actArmY = Mth.lerp(u, -1.10f, 0.0f) * swingSide;
+						this.actArmZ = Mth.lerp(u, -1.64f, 0.18f) * swingSide;
+						this.actArmXOff = Mth.lerp(u, 0.78f, 0.0f) * swingSide;
+						this.actArmZOff = Mth.lerp(u, -1.35f, 0.0f);
+						this.actTorsoYaw = Mth.lerp(u, -0.36f, 0.0f) * swingSide;
+						this.actTorsoRoll = Mth.lerp(u, -0.14f, 0.0f) * swingSide;
+						this.actTorsoPitch = Mth.lerp(u, 0.15f, 0.0f);
+					}
+				} else {
+					if (p < 0.28f) {
+						float u = smoothstep(0.0f, 0.28f, p);
+						this.actArmX = Mth.lerp(u, -0.35f, -2.65f);
+						this.actArmY = 0.12f * swingSide * u;
+						this.actArmZ = 0.22f * swingSide * u;
+						this.actArmZOff = 0.65f * u;
+						this.actTorsoPitch = -0.14f * u;
+						this.actTorsoYaw = 0.14f * swingSide * u;
+					} else if (p < 0.54f) {
+						float u = easeOutCubic((p - 0.28f) / 0.26f);
+						this.actArmX = Mth.lerp(u, -2.65f, -0.22f);
+						this.actArmY = Mth.lerp(u, 0.12f, -0.24f) * swingSide;
+						this.actArmZ = Mth.lerp(u, 0.22f, -0.08f) * swingSide;
+						this.actArmZOff = Mth.lerp(u, 0.65f, -1.50f);
+						this.actTorsoPitch = Mth.lerp(u, -0.14f, 0.28f);
+						this.actTorsoYaw = Mth.lerp(u, 0.14f, -0.20f) * swingSide;
+						this.actTorsoRoll = -0.10f * swingSide * u;
+						this.actTorsoSquash = 0.78f * u * impactMult;
+						this.actTorsoZOff = -0.72f * u;
+					} else {
+						float u = smoothstep(0.54f, 1.0f, p);
+						this.actArmX = Mth.lerp(u, -0.22f, -0.12f);
+						this.actArmY = Mth.lerp(u, -0.24f, 0.0f) * swingSide;
+						this.actArmZ = Mth.lerp(u, -0.08f, 0.16f) * swingSide;
+						this.actArmZOff = Mth.lerp(u, -1.50f, 0.0f);
+						this.actTorsoPitch = Mth.lerp(u, 0.28f, 0.0f);
+						this.actTorsoYaw = Mth.lerp(u, -0.20f, 0.0f) * swingSide;
+						this.actTorsoRoll = Mth.lerp(u, -0.10f, 0.0f) * swingSide;
+						this.actTorsoSquash = Mth.lerp(u, 0.72f, 0.0f);
+					}
+				}
+			}
+			case CAT_MACE -> {
+				if (p < 0.32f) {
+					float u = smoothstep(0.0f, 0.32f, p);
+					this.actArmX = Mth.lerp(u, -0.30f, -2.72f);
+					this.actArmZ = 0.16f * swingSide * u;
+					this.actArmZOff = 0.70f * u;
+					this.actTorsoPitch = -0.14f * u;
+				} else if (p < 0.56f) {
+					float u = easeOutCubic((p - 0.32f) / 0.24f);
+					this.actArmX = Mth.lerp(u, -2.72f, -0.24f);
+					this.actArmZ = Mth.lerp(u, 0.16f, 0.06f) * swingSide;
+					this.actArmZOff = Mth.lerp(u, 0.70f, -1.45f);
+					this.actTorsoPitch = Mth.lerp(u, -0.14f, 0.28f);
+					this.actTorsoSquash = 0.85f * u * impactMult;
+					this.actTorsoZOff = -0.65f * u;
+				} else {
+					float u = smoothstep(0.56f, 1.0f, p);
+					this.actArmX = Mth.lerp(u, -0.24f, -0.10f);
+					this.actArmZOff = Mth.lerp(u, -1.45f, 0.0f);
+					this.actTorsoPitch = Mth.lerp(u, 0.28f, 0.0f);
+					this.actTorsoSquash = Mth.lerp(u, 0.80f, 0.0f);
+				}
+			}
+			case CAT_HOE -> {
+				if (p < 0.22f) {
+					float u = smoothstep(0.0f, 0.22f, p);
+					this.actArmX = Mth.lerp(u, -0.35f, -1.88f);
+					this.actArmZ = 0.10f * swingSide * u;
+					this.actArmZOff = -0.45f * u;
+					this.actTorsoPitch = -0.05f * u;
+				} else if (p < 0.48f) {
+					float u = easeOutCubic((p - 0.22f) / 0.26f);
+					this.actArmX = Mth.lerp(u, -1.88f, -0.55f);
+					this.actArmZ = 0.12f * swingSide;
+					this.actArmZOff = Mth.lerp(u, -0.45f, -1.45f);
+					this.actTorsoPitch = Mth.lerp(u, -0.05f, 0.22f);
+					this.actTorsoZOff = -0.40f * u;
+				} else if (p < 0.78f) {
+					float u = smoothstep(0.48f, 0.78f, p);
+					this.actArmX = Mth.lerp(u, -0.55f, 0.16f);
+					this.actArmY = Mth.lerp(u, 0.0f, -0.22f) * swingSide;
+					this.actArmZ = Mth.lerp(u, 0.12f, 0.18f) * swingSide;
+					this.actArmZOff = Mth.lerp(u, -1.45f, 0.85f);
+					this.actTorsoPitch = Mth.lerp(u, 0.22f, 0.06f);
+					this.actTorsoYaw = -0.14f * swingSide * u;
+				} else {
+					float u = smoothstep(0.78f, 1.0f, p);
+					this.actArmX = Mth.lerp(u, 0.16f, 0.0f);
+					this.actArmY = Mth.lerp(u, -0.22f, 0.0f) * swingSide;
+					this.actArmZOff = Mth.lerp(u, 0.85f, 0.0f);
+					this.actTorsoPitch = Mth.lerp(u, 0.06f, 0.0f);
+					this.actTorsoYaw = Mth.lerp(u, -0.14f, 0.0f) * swingSide;
+				}
+			}
+			case CAT_SHOVEL -> {
+				if (p < 0.24f) {
+					float u = smoothstep(0.0f, 0.24f, p);
+					this.actArmX = Mth.lerp(u, -0.20f, -0.46f);
+					this.actArmY = -0.14f * swingSide * u;
+					this.actArmZ = 0.08f * swingSide * u;
+					this.actArmZOff = -1.30f * u;
+					this.actTorsoPitch = 0.20f * u;
+					this.actTorsoYaw = -0.10f * swingSide * u;
+				} else if (p < 0.60f) {
+					float u = easeOutCubic((p - 0.24f) / 0.36f);
+					this.actArmX = Mth.lerp(u, -0.46f, -1.96f);
+					this.actArmY = Mth.lerp(u, -0.14f, 0.54f) * swingSide;
+					this.actArmZ = Mth.lerp(u, 0.08f, 0.72f) * swingSide;
+					this.actArmXOff = -0.58f * swingSide * u;
+					this.actArmZOff = Mth.lerp(u, -1.30f, -0.25f);
+					this.actTorsoPitch = Mth.lerp(u, 0.20f, -0.08f);
+					this.actTorsoYaw = Mth.lerp(u, -0.10f, 0.20f) * swingSide;
+					this.actTorsoRoll = 0.10f * swingSide * u;
+				} else {
+					float u = smoothstep(0.60f, 1.0f, p);
+					this.actArmX = Mth.lerp(u, -1.96f, -0.15f);
+					this.actArmY = Mth.lerp(u, 0.54f, 0.0f) * swingSide;
+					this.actArmZ = Mth.lerp(u, 0.72f, 0.14f) * swingSide;
+					this.actArmXOff = Mth.lerp(u, -0.58f, 0.0f) * swingSide;
+					this.actArmZOff = Mth.lerp(u, -0.25f, 0.0f);
+					this.actTorsoPitch = Mth.lerp(u, -0.08f, 0.0f);
+					this.actTorsoYaw = Mth.lerp(u, 0.20f, 0.0f) * swingSide;
+					this.actTorsoRoll = Mth.lerp(u, 0.10f, 0.0f) * swingSide;
+				}
+			}
+			case CAT_POLEARM -> {
+				if (p < 0.16f) {
+					float u = smoothstep(0.0f, 0.16f, p);
+					this.actArmX = Mth.lerp(u, -0.40f, -0.82f);
+					this.actArmY = 0.24f * swingSide * u;
+					this.actArmZ = 0.34f * swingSide * u;
+					this.actArmZOff = 1.55f * u;
+					this.actTorsoYaw = 0.26f * swingSide * u;
+					this.actTorsoPitch = 0.06f * u;
+					this.actTorsoRoll = 0.06f * swingSide * u;
+				} else if (p < 0.38f) {
+					float u = easeOutCubic((p - 0.16f) / 0.22f);
+					this.actArmX = Mth.lerp(u, -0.82f, -1.52f);
+					this.actArmY = Mth.lerp(u, 0.24f, -0.20f) * swingSide;
+					this.actArmZ = Mth.lerp(u, 0.34f, 0.10f) * swingSide;
+					this.actArmZOff = Mth.lerp(u, 1.55f, -2.35f);
+					this.actTorsoYaw = Mth.lerp(u, 0.26f, -0.24f) * swingSide;
+					this.actTorsoPitch = Mth.lerp(u, 0.06f, 0.16f);
+					this.actTorsoRoll = Mth.lerp(u, 0.06f, -0.08f) * swingSide;
+					this.actTorsoZOff = -0.85f * u;
+				} else {
+					float u = smoothstep(0.38f, 1.0f, p);
+					this.actArmX = Mth.lerp(u, -1.52f, -0.25f);
+					this.actArmY = Mth.lerp(u, -0.20f, 0.0f) * swingSide;
+					this.actArmZ = Mth.lerp(u, 0.10f, 0.18f) * swingSide;
+					this.actArmZOff = Mth.lerp(u, -2.35f, 0.0f);
+					this.actTorsoYaw = Mth.lerp(u, -0.24f, 0.0f) * swingSide;
+					this.actTorsoPitch = Mth.lerp(u, 0.16f, 0.0f);
+					this.actTorsoRoll = Mth.lerp(u, -0.08f, 0.0f) * swingSide;
+					this.actTorsoZOff = Mth.lerp(u, -0.85f, 0.0f);
+				}
+			}
+			case CAT_FISHING_ROD -> {
+				if (p < 0.24f) {
+					float u = smoothstep(0.0f, 0.24f, p);
+					this.actArmX = Mth.lerp(u, -0.40f, -2.15f);
+					this.actArmZ = 0.16f * swingSide * u;
+					this.actArmZOff = 0.55f * u;
+					this.actTorsoPitch = -0.10f * u;
+				} else if (p < 0.54f) {
+					float u = easeOutCubic((p - 0.24f) / 0.30f);
+					this.actArmX = Mth.lerp(u, -2.15f, -0.82f);
+					this.actArmZ = Mth.lerp(u, 0.16f, 0.08f) * swingSide;
+					this.actArmZOff = Mth.lerp(u, 0.55f, -0.90f);
+					this.actTorsoPitch = Mth.lerp(u, -0.10f, 0.10f);
+				} else {
+					float u = smoothstep(0.54f, 1.0f, p);
+					this.actArmX = Mth.lerp(u, -0.82f, -0.52f);
+					this.actArmZOff = Mth.lerp(u, -0.90f, -0.25f);
+					this.actTorsoPitch = Mth.lerp(u, 0.10f, 0.0f);
+				}
+			}
+			case CAT_UTILITY -> {
+				float peakP = this.actionChained ? 0.26f : 0.38f;
+				float u = p < peakP ? easeOutCubic(p / peakP) : (1.0f - smoothstep(peakP, 1.0f, p));
+				this.actArmX = -1.28f;
+				this.actArmY = -0.34f * swingSide;
+				this.actArmZOff = -0.95f;
+				this.actTorsoPitch = 0.08f * u;
+				this.actTorsoYaw = -0.10f * swingSide * u;
+				return u;
+			}
+			default -> {
+				float peakP = this.actionChained ? 0.22f : 0.34f;
+				float u = p < peakP ? easeOutCubic(p / peakP) : (1.0f - smoothstep(peakP, 1.0f, p));
+				this.actArmX = -1.42f;
+				this.actArmY = -0.24f * swingSide;
+				this.actArmZ = 0.08f * swingSide;
+				this.actArmZOff = -1.50f;
+				this.actTorsoPitch = 0.11f * u;
+				this.actTorsoYaw = -0.15f * swingSide * u;
+				this.actTorsoZOff = -0.45f * u;
+				return u;
+			}
+		}
+		return defaultEnv;
 	}
 
 	private static float getActionDuration(int cat, boolean isBlockPlace) {
@@ -916,11 +991,7 @@ public final class HeldToolChoreographer {
 	}
 
 	private static float smoothstep(float edge0, float edge1, float x) {
-		if (Math.abs(edge1 - edge0) < 1.0e-5f) {
-			return x >= edge1 ? 1.0f : 0.0f;
-		}
-		float t = clamp((x - edge0) / (edge1 - edge0), 0.0f, 1.0f);
-		return t * t * (3.0f - 2.0f * t);
+		return HydrostatMath.smoothstep(edge0, edge1, x);
 	}
 
 	private void applyArmTool(
@@ -1152,9 +1223,6 @@ public final class HeldToolChoreographer {
 	}
 
 	private static float clamp(float value, float min, float max) {
-		if (!Float.isFinite(value)) {
-			return 0.0f;
-		}
-		return value < min ? min : (value > max ? max : value);
+		return HydrostatMath.clampFiniteZero(value, min, max);
 	}
 }

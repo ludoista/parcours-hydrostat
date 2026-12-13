@@ -2,6 +2,7 @@ package dev.ludoista.parcours.network;
 
 import dev.ludoista.parcours.ParcoursMod;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
@@ -29,19 +30,12 @@ public record ParkourActionPayload(
 	);
 
 	public static final StreamCodec<RegistryFriendlyByteBuf, ParkourActionPayload> STREAM_CODEC =
-		StreamCodec.of(
-			(buf, p) -> {
-				buf.writeByte(p.actionType);
-				buf.writeFloat(p.dirX);
-				buf.writeFloat(p.dirZ);
-				buf.writeBoolean(p.holdingForward);
-			},
-			buf -> new ParkourActionPayload(
-				buf.readByte(),
-				buf.readFloat(),
-				buf.readFloat(),
-				buf.readBoolean()
-			)
+		StreamCodec.composite(
+			ByteBufCodecs.BYTE, ParkourActionPayload::actionType,
+			ByteBufCodecs.FLOAT, ParkourActionPayload::dirX,
+			ByteBufCodecs.FLOAT, ParkourActionPayload::dirZ,
+			ByteBufCodecs.BOOL, ParkourActionPayload::holdingForward,
+			ParkourActionPayload::new
 		);
 
 	@Override

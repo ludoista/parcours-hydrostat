@@ -37,7 +37,6 @@ public final class EnvironmentContextProbe {
 	private static final double MAX_DROP_SCAN = 3.25;
 	private static final double MAX_AIR_GROUND_SCAN = 4.50;
 
-	private static final double LOCAL_COORD_EPSILON = 1.0e-4;
 	private static final double POS_QUANT_SCALE = 12.0;
 	private static final float YAW_QUANT_DEG = 5.0f;
 	private static final long CACHE_REFRESH_FRAMES = 4L;
@@ -167,10 +166,10 @@ public final class EnvironmentContextProbe {
 			this.lowCeilingFactor = clamp(t, 0.0f, 1.0f);
 		}
 
-		this.frontDropDepth = measureDropDepth(level, entityX + forwardX * LEDGE_FRONT_OFFSET, entityY, entityZ + forwardZ * LEDGE_FRONT_OFFSET, MAX_DROP_SCAN);
-		this.backDropDepth = measureDropDepth(level, entityX - forwardX * LEDGE_BACK_OFFSET, entityY, entityZ - forwardZ * LEDGE_BACK_OFFSET, MAX_DROP_SCAN);
-		this.rightDropDepth = measureDropDepth(level, entityX + rightX * LEDGE_SIDE_OFFSET, entityY, entityZ + rightZ * LEDGE_SIDE_OFFSET, MAX_DROP_SCAN);
-		this.leftDropDepth = measureDropDepth(level, entityX - rightX * LEDGE_SIDE_OFFSET, entityY, entityZ - rightZ * LEDGE_SIDE_OFFSET, MAX_DROP_SCAN);
+		this.frontDropDepth = measureDropDepth(level, entityX + forwardX * LEDGE_FRONT_OFFSET, entityY, entityZ + forwardZ * LEDGE_FRONT_OFFSET, MAX_DROP_SCAN, 0.55);
+		this.backDropDepth = measureDropDepth(level, entityX - forwardX * LEDGE_BACK_OFFSET, entityY, entityZ - forwardZ * LEDGE_BACK_OFFSET, MAX_DROP_SCAN, 0.55);
+		this.rightDropDepth = measureDropDepth(level, entityX + rightX * LEDGE_SIDE_OFFSET, entityY, entityZ + rightZ * LEDGE_SIDE_OFFSET, MAX_DROP_SCAN, 0.55);
+		this.leftDropDepth = measureDropDepth(level, entityX - rightX * LEDGE_SIDE_OFFSET, entityY, entityZ - rightZ * LEDGE_SIDE_OFFSET, MAX_DROP_SCAN, 0.55);
 
 		this.mutablePos.set(Mth.floor(entityX), Mth.floor(entityY + 0.68), Mth.floor(entityZ));
 		BlockState waistState = level.getBlockState(this.mutablePos);
@@ -191,22 +190,15 @@ public final class EnvironmentContextProbe {
 		int bx = Mth.floor(worldX);
 		int by = Mth.floor(worldY);
 		int bz = Mth.floor(worldZ);
-
-		this.mutablePos.set(bx, by, bz);
-		BlockState blockState = level.getBlockState(this.mutablePos);
-		if (blockState.isAir()) {
-			return Double.NaN;
-		}
-
-		VoxelShape shape = blockState.getCollisionShape(level, this.mutablePos);
-		if (shape.isEmpty()) {
-			return Double.NaN;
-		}
-
-		double localX = clampLocalCoord(worldX - bx);
-		double localZ = clampLocalCoord(worldZ - bz);
-		double maxY = shape.max(Direction.Axis.Y, localZ, localX);
-		return maxY == Double.NEGATIVE_INFINITY ? Double.NaN : (by + maxY);
+		return FootGroundProbe.sampleBlockTopY(
+			level,
+			this.mutablePos,
+			bx,
+			by,
+			bz,
+			FootGroundProbe.clampLocalCoord(worldX - bx),
+			FootGroundProbe.clampLocalCoord(worldZ - bz)
+		);
 	}
 
 	public float measureAirborneGroundDist(Level level, double entityX, double entityY, double entityZ) {
@@ -217,7 +209,7 @@ public final class EnvironmentContextProbe {
 		if (level == null) {
 			return (float) maxScan;
 		}
-		return measureDropDepth(level, entityX, entityY, entityZ, maxScan);
+		return measureDropDepth(level, entityX, entityY, entityZ, maxScan, 0.05);
 	}
 
 	/**
@@ -236,15 +228,9 @@ public final class EnvironmentContextProbe {
 	}
 
 	public void clear() {
-		this.hasRightWall = false;
-		this.rightWallDist = 10.0f;
-		this.rightWallProximity = 0.0f;
-		this.hasLeftWall = false;
-		this.leftWallDist = 10.0f;
-		this.leftWallProximity = 0.0f;
-		this.hasFrontWall = false;
-		this.frontWallDist = 10.0f;
-		this.frontWallProximity = 0.0f;
+		storeWallHit(0, false, 10.0f, 0.0f, 0.0, 0.0, 0.0);
+		storeWallHit(1, false, 10.0f, 0.0f, 0.0, 0.0, 0.0);
+		storeWallHit(2, false, 10.0f, 0.0f, 0.0, 0.0, 0.0);
 		this.headFrontDist = 10.0f;
 		this.headBackDist = 10.0f;
 		this.headRightDist = 10.0f;
@@ -334,31 +320,7 @@ public final class EnvironmentContextProbe {
 	}
 
 	private boolean hasSolidCollisionAt(Level level, double worldX, double worldY, double worldZ) {
-		int bx = Mth.floor(worldX);
-		int by = Mth.floor(worldY);
-		int bz = Mth.floor(worldZ);
-
-		this.mutablePos.set(bx, by, bz);
-		BlockState blockState = level.getBlockState(this.mutablePos);
-		if (blockState.isAir()) {
-			return false;
-		}
-
-		VoxelShape shape = blockState.getCollisionShape(level, this.mutablePos);
-		if (shape.isEmpty()) {
-			return false;
-		}
-
-		double localX = clampLocalCoord(worldX - bx);
-		double localZ = clampLocalCoord(worldZ - bz);
-		double localY = worldY - by;
-
-		double minY = shape.min(Direction.Axis.Y, localZ, localX);
-		if (minY == Double.POSITIVE_INFINITY) {
-			return false;
-		}
-		double maxY = shape.max(Direction.Axis.Y, localZ, localX);
-		return localY >= minY - 0.04 && localY <= maxY + 0.04;
+		return FootGroundProbe.isPointInsideSolidBlock(level, this.mutablePos, worldX, worldY, worldZ, 0.04);
 	}
 
 	private double probeCeilingColumn(Level level, double worldX, double entityY, double worldZ) {
@@ -371,8 +333,8 @@ public final class EnvironmentContextProbe {
 		int startY = Mth.floor(entityY + minHeight);
 		int endY = Mth.floor(entityY + maxHeight);
 
-		double localX = clampLocalCoord(worldX - bx);
-		double localZ = clampLocalCoord(worldZ - bz);
+		double localX = FootGroundProbe.clampLocalCoord(worldX - bx);
+		double localZ = FootGroundProbe.clampLocalCoord(worldZ - bz);
 
 		double closestClearance = Double.POSITIVE_INFINITY;
 
@@ -402,34 +364,18 @@ public final class EnvironmentContextProbe {
 		return closestClearance;
 	}
 
-	private float measureDropDepth(Level level, double probeX, double entityY, double probeZ, double maxScan) {
+	private float measureDropDepth(Level level, double probeX, double entityY, double probeZ, double maxScan, double maxUpTolerance) {
 		int bx = Mth.floor(probeX);
 		int bz = Mth.floor(probeZ);
-		int startY = Mth.floor(entityY + 0.25);
+		int startY = Mth.floor(entityY + Math.min(0.25, maxUpTolerance));
 		int endY = Mth.floor(entityY - maxScan);
 
-		double localX = clampLocalCoord(probeX - bx);
-		double localZ = clampLocalCoord(probeZ - bz);
+		double localX = FootGroundProbe.clampLocalCoord(probeX - bx);
+		double localZ = FootGroundProbe.clampLocalCoord(probeZ - bz);
 
 		for (int by = startY; by >= endY; by--) {
-			this.mutablePos.set(bx, by, bz);
-			BlockState blockState = level.getBlockState(this.mutablePos);
-			if (blockState.isAir()) {
-				continue;
-			}
-
-			VoxelShape shape = blockState.getCollisionShape(level, this.mutablePos);
-			if (shape.isEmpty()) {
-				continue;
-			}
-
-			double localTop = shape.max(Direction.Axis.Y, localZ, localX);
-			if (localTop == Double.NEGATIVE_INFINITY) {
-				continue;
-			}
-
-			double surfaceY = by + localTop;
-			if (surfaceY <= entityY + 0.55) {
+			double surfaceY = FootGroundProbe.sampleBlockTopY(level, this.mutablePos, bx, by, bz, localX, localZ);
+			if (!Double.isNaN(surfaceY) && surfaceY <= entityY + maxUpTolerance) {
 				float drop = (float) (entityY - surfaceY);
 				return drop < 0.0f ? 0.0f : drop;
 			}
@@ -438,17 +384,7 @@ public final class EnvironmentContextProbe {
 		return (float) maxScan;
 	}
 
-	private static double clampLocalCoord(double value) {
-		if (value < LOCAL_COORD_EPSILON) {
-			return LOCAL_COORD_EPSILON;
-		}
-		if (value > 1.0 - LOCAL_COORD_EPSILON) {
-			return 1.0 - LOCAL_COORD_EPSILON;
-		}
-		return value;
-	}
-
 	private static float clamp(float value, float min, float max) {
-		return value < min ? min : (value > max ? max : value);
+		return HydrostatMath.clampFiniteZero(value, min, max);
 	}
 }

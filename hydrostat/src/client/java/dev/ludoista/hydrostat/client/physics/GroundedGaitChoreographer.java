@@ -62,6 +62,58 @@ public final class GroundedGaitChoreographer {
 	}
 
 	/**
+	 * Convenience overload reading foot-stepper state directly from {@link ProceduralFootStepper}.
+	 */
+	public void evaluate(
+		ProceduralFootStepper feet,
+		float rightLocalFwdBlocks,
+		float leftLocalFwdBlocks,
+		float rightLocalRightBlocks,
+		float leftLocalRightBlocks,
+		float horizSpeed,
+		float localVelFwd,
+		float walkBlend,
+		float sprintBlend,
+		float groundedWeight,
+		boolean isCrouching,
+		float gaitSnappiness,
+		float pelvisRecoilIntensity,
+		float kneeTuckIntensity,
+		float elbowCheatIntensity,
+		float armPhaseLag,
+		float dt
+	) {
+		evaluate(
+			feet.rightSwinging,
+			feet.rightSwingProgress,
+			feet.rightStepDeltaY,
+			feet.leftSwinging,
+			feet.leftSwingProgress,
+			feet.leftStepDeltaY,
+			feet.lastSteppedRight,
+			feet.rightJustPlanted,
+			feet.leftJustPlanted,
+			rightLocalFwdBlocks,
+			leftLocalFwdBlocks,
+			rightLocalRightBlocks,
+			leftLocalRightBlocks,
+			horizSpeed,
+			localVelFwd,
+			walkBlend,
+			sprintBlend,
+			groundedWeight,
+			isCrouching,
+			feet.strafeRightInFront,
+			gaitSnappiness,
+			pelvisRecoilIntensity,
+			kneeTuckIntensity,
+			elbowCheatIntensity,
+			armPhaseLag,
+			dt
+		);
+	}
+
+	/**
 	 * Evaluates grounded gait choreography from the current foot stepper state.
 	 * Safe under {@code dt == 0.0f} (freezes phase/envelope without NaN).
 	 */
@@ -204,28 +256,8 @@ public final class GroundedGaitChoreographer {
 		// 4. Virtual Knee Tuck (pivot cheating during Passing, strictly 0 at t = 0 and t = 1)
 		float kneeScale = safeKnee * env * (isCrouching ? 0.35f : 1.0f);
 		float baseKneeLiftPx = Mth.lerp(safeSprint, 1.10f, 2.40f);
-
-		if (rightSwinging) {
-			float arc = computeKneeTuckArc(rightSwingProgress);
-			float stepBoost = rightStepDeltaY > 0.0f ? clamp(rightStepDeltaY * 1.65f, 0.0f, 1.85f) : 0.0f;
-			float lift = (baseKneeLiftPx + stepBoost) * arc * kneeScale;
-			this.rightKneeTuckYPx = -lift;
-			this.rightKneeTuckZPx = -lift * 0.42f;
-		} else {
-			this.rightKneeTuckYPx = 0.0f;
-			this.rightKneeTuckZPx = 0.0f;
-		}
-
-		if (leftSwinging) {
-			float arc = computeKneeTuckArc(leftSwingProgress);
-			float stepBoost = leftStepDeltaY > 0.0f ? clamp(leftStepDeltaY * 1.65f, 0.0f, 1.85f) : 0.0f;
-			float lift = (baseKneeLiftPx + stepBoost) * arc * kneeScale;
-			this.leftKneeTuckYPx = -lift;
-			this.leftKneeTuckZPx = -lift * 0.42f;
-		} else {
-			this.leftKneeTuckYPx = 0.0f;
-			this.leftKneeTuckZPx = 0.0f;
-		}
+		applyKneeTuck(rightSwinging, rightSwingProgress, rightStepDeltaY, baseKneeLiftPx, kneeScale, true);
+		applyKneeTuck(leftSwinging, leftSwingProgress, leftStepDeltaY, baseKneeLiftPx, kneeScale, false);
 
 		// 6. Decoupled Arms: locked to real leg opposition with smooth organic curve (no robotic tanh snap)
 		// and subtle overlapping-action lag (never inverts opposition).
@@ -245,39 +277,72 @@ public final class GroundedGaitChoreographer {
 		float fwdAmp = Mth.lerp(safeSprint, 0.54f, 1.36f) * (0.45f + 0.55f * safeWalk);
 		float backAmp = Mth.lerp(safeSprint, 0.46f, 1.22f) * (0.45f + 0.55f * safeWalk);
 		float sprintFwdBias = -0.14f * safeSprint * armDrive;
-
-		float rSwing = (rawArmWave < 0.0f ? (rawArmWave * fwdAmp) : (rawArmWave * backAmp)) * armDrive + sprintFwdBias;
-		float lSwing = (-rawArmWave < 0.0f ? (-rawArmWave * fwdAmp) : (-rawArmWave * backAmp)) * armDrive + sprintFwdBias;
-
-		float rFwdFactor = clamp(-rSwing / 0.95f, 0.0f, 1.20f);
-		float lFwdFactor = clamp(-lSwing / 0.95f, 0.0f, 1.20f);
-		float rBackFactor = clamp(rSwing / 0.95f, 0.0f, 1.20f);
-		float lBackFactor = clamp(lSwing / 0.95f, 0.0f, 1.20f);
-
 		float elbowFactor = safeElbow * armDrive;
 		float sprintArmArc = safeSprint * armDrive;
 		float strafeBalanceZ = 0.04f * strafeWeight * env;
 
-		this.rightArmXRot = rSwing;
-		this.leftArmXRot = lSwing;
+		applyArmGait(rawArmWave, fwdAmp, backAmp, armDrive, sprintFwdBias, safeSprint, safeElbow, elbowFactor, sprintArmArc, strafeBalanceZ, true);
+		applyArmGait(-rawArmWave, fwdAmp, backAmp, armDrive, sprintFwdBias, safeSprint, safeElbow, elbowFactor, sprintArmArc, strafeBalanceZ, false);
+	}
 
-		// Virtual elbow cheat: inward chest convergence (yRot + zRot) & forward shoulder reach (-zOff) on forward swing,
-		// and clean outward flare (+zRot / -zRot) when sweeping behind the hip in sprint (open silhouette).
-		this.rightArmYRot = (-0.36f * rFwdFactor + 0.24f * rBackFactor * safeSprint) * elbowFactor;
-		this.leftArmYRot = (0.36f * lFwdFactor - 0.24f * lBackFactor * safeSprint) * elbowFactor;
+	private void applyKneeTuck(boolean swinging, float progress, float stepDeltaY, float baseKneeLiftPx, float kneeScale, boolean right) {
+		float yPx = 0.0f;
+		float zPx = 0.0f;
+		if (swinging) {
+			float arc = computeKneeTuckArc(progress);
+			float stepBoost = stepDeltaY > 0.0f ? clamp(stepDeltaY * 1.65f, 0.0f, 1.85f) : 0.0f;
+			float lift = (baseKneeLiftPx + stepBoost) * arc * kneeScale;
+			yPx = -lift;
+			zPx = -lift * 0.42f;
+		}
+		if (right) {
+			this.rightKneeTuckYPx = yPx;
+			this.rightKneeTuckZPx = zPx;
+		} else {
+			this.leftKneeTuckYPx = yPx;
+			this.leftKneeTuckZPx = zPx;
+		}
+	}
 
-		float rClearZ = Mth.lerp(clamp(rFwdFactor, 0.0f, 1.0f), 0.24f, -0.10f * safeElbow) * sprintArmArc
-			- 0.07f * rFwdFactor * elbowFactor * (1.0f - safeSprint);
-		float lClearZ = Mth.lerp(clamp(lFwdFactor, 0.0f, 1.0f), -0.24f, 0.10f * safeElbow) * sprintArmArc
-			+ 0.07f * lFwdFactor * elbowFactor * (1.0f - safeSprint);
-		this.rightArmZRot = rClearZ + strafeBalanceZ;
-		this.leftArmZRot = lClearZ - strafeBalanceZ;
+	private void applyArmGait(
+		float signedWave,
+		float fwdAmp,
+		float backAmp,
+		float armDrive,
+		float sprintFwdBias,
+		float safeSprint,
+		float safeElbow,
+		float elbowFactor,
+		float sprintArmArc,
+		float strafeBalanceZ,
+		boolean right
+	) {
+		float sideSign = right ? 1.0f : -1.0f;
+		float swing = (signedWave < 0.0f ? (signedWave * fwdAmp) : (signedWave * backAmp)) * armDrive + sprintFwdBias;
+		float fwdFactor = clamp(-swing / 0.95f, 0.0f, 1.20f);
+		float backFactor = clamp(swing / 0.95f, 0.0f, 1.20f);
+		float clampedFwd = clamp(fwdFactor, 0.0f, 1.0f);
 
-		this.rightArmXOff = Mth.lerp(clamp(rFwdFactor, 0.0f, 1.0f), -0.18f, 0.16f) * sprintArmArc;
-		this.leftArmXOff = Mth.lerp(clamp(lFwdFactor, 0.0f, 1.0f), 0.18f, -0.16f) * sprintArmArc;
+		float yRot = sideSign * (-0.36f * fwdFactor + 0.24f * backFactor * safeSprint) * elbowFactor;
+		float clearZ = sideSign * (Mth.lerp(clampedFwd, 0.24f, -0.10f * safeElbow) * sprintArmArc
+			- 0.07f * fwdFactor * elbowFactor * (1.0f - safeSprint));
+		float zRot = clearZ + sideSign * strafeBalanceZ;
+		float xOff = sideSign * Mth.lerp(clampedFwd, -0.18f, 0.16f) * sprintArmArc;
+		float zOff = -0.85f * fwdFactor * elbowFactor;
 
-		this.rightArmZOff = -0.85f * rFwdFactor * elbowFactor;
-		this.leftArmZOff = -0.85f * lFwdFactor * elbowFactor;
+		if (right) {
+			this.rightArmXRot = swing;
+			this.rightArmYRot = yRot;
+			this.rightArmZRot = zRot;
+			this.rightArmXOff = xOff;
+			this.rightArmZOff = zOff;
+		} else {
+			this.leftArmXRot = swing;
+			this.leftArmYRot = yRot;
+			this.leftArmZRot = zRot;
+			this.leftArmXOff = xOff;
+			this.leftArmZOff = zOff;
+		}
 	}
 
 	private void clearOutputs() {
@@ -412,6 +477,9 @@ public final class GroundedGaitChoreographer {
 	}
 
 	static float wrapRadiansSigned(float rad) {
+		if (!Float.isFinite(rad)) {
+			return 0.0f;
+		}
 		float wrapped = rad % Mth.TWO_PI;
 		if (wrapped > Mth.PI) {
 			wrapped -= Mth.TWO_PI;
@@ -422,14 +490,14 @@ public final class GroundedGaitChoreographer {
 	}
 
 	private static float wrapRadiansPositive(float rad) {
+		if (!Float.isFinite(rad)) {
+			return 0.0f;
+		}
 		float wrapped = rad % Mth.TWO_PI;
 		return wrapped < 0.0f ? (wrapped + Mth.TWO_PI) : wrapped;
 	}
 
 	private static float clamp(float value, float min, float max) {
-		if (!Float.isFinite(value)) {
-			return 0.0f;
-		}
-		return value < min ? min : (value > max ? max : value);
+		return HydrostatMath.clampFiniteZero(value, min, max);
 	}
 }

@@ -108,6 +108,6 @@ public final class MuscleJoint {
 	}
 
 	private static float clamp(float v, float min, float max) {
-		return v < min ? min : (v > max ? max : v);
+		return HydrostatMath.clampFiniteZero(v, min, max);
 	}
 }

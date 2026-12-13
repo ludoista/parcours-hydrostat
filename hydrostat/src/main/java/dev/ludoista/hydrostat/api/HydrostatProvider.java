@@ -42,6 +42,24 @@ public final class HydrostatProvider {
 			float faceNormalZ
 		) {
 		}
+
+		@Override
+		public void submitWallHangState(
+			int entityId,
+			int catStateOrdinal,
+			float impactIntensity,
+			double anchorX,
+			double anchorY,
+			double anchorZ,
+			float faceNormalX,
+			float faceNormalZ,
+			float traverseSpeed
+		) {
+		}
+
+		@Override
+		public void submitWallKick(int entityId, float normalX, float normalZ, int kickLegSide) {
+		}
 	};
 
 	private static final AtomicReference<HydrostatApi> INSTANCE = new AtomicReference<>(NO_OP);
