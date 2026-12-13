@@ -1,0 +1,16 @@
+{
+	"required": true,
+	"package": "dev.ludoista.parcours.client.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"AbstractClientPlayerFovMixin",
+		"CameraRollMixin",
+		"LocalPlayerSprintMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}

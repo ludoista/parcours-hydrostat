@@ -1,0 +1,37 @@
+{
+	"schemaVersion": 1,
+	"id": "hydrostat",
+	"version": "${version}",
+	"name": "Hydrostat",
+	"description": "Client-side post-pose procedural animation engine inspired by cephalopod muscular hydrostats.",
+	"authors": [
+		"Ludoista"
+	],
+	"license": "All-Rights-Reserved",
+	"icon": "assets/hydrostat/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"client": [
+			"dev.ludoista.hydrostat.client.HydrostatClient"
+		],
+		"modmenu": [
+			"dev.ludoista.hydrostat.client.config.HydrostatModMenuIntegration"
+		]
+	},
+	"mixins": [
+		{
+			"config": "hydrostat.client.mixins.json",
+			"environment": "client"
+		},
+		{
+			"config": "hydrostat.compat.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}

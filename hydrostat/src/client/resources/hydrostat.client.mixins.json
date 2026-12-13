@@ -1,0 +1,19 @@
+{
+	"required": true,
+	"package": "dev.ludoista.hydrostat.client.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"AvatarRendererMixin",
+		"AvatarRenderStateMixin",
+		"HumanoidModelMixin",
+		"LevelExtractorMixin",
+		"PlayerModelMixin",
+		"WingsLayerMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}

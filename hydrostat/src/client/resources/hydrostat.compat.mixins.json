@@ -1,0 +1,17 @@
+{
+	"required": false,
+	"package": "dev.ludoista.hydrostat.client.compat.mixin.nea",
+	"compatibilityLevel": "JAVA_25",
+	"plugin": "dev.ludoista.hydrostat.client.compat.HydrostatCompatMixinPlugin",
+	"client": [
+		"NeaConflictingAnimationMixin",
+		"NeaPlayerModelMixin",
+		"NeaPlayerTransformerMixin"
+	],
+	"injectors": {
+		"defaultRequire": 0
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}

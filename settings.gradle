@@ -9,5 +9,7 @@ pluginManagement {
 	}
 }
 
-// Should match your modid
-rootProject.name = 'modid'
+rootProject.name = 'parcours-monorepo'
+
+include 'hydrostat'
+include 'parcours'

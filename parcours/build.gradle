@@ -1,0 +1,21 @@
+loom {
+	mods {
+		"parcours" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+		"hydrostat" {
+			sourceSet('main', ':hydrostat')
+			sourceSet('client', ':hydrostat')
+		}
+	}
+}
+
+dependencies {
+	implementation project(':hydrostat')
+
+	clientRuntimeOnly "com.terraformersmc:modmenu:${rootProject.modmenu_version}"
+	clientRuntimeOnly("dev.isxander:yet-another-config-lib:${rootProject.yacl_version}") {
+		exclude group: 'net.fabricmc.fabric-api'
+	}
+}

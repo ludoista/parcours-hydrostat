@@ -1,0 +1,17 @@
+{
+	"required": true,
+	"package": "dev.ludoista.parcours.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"mixins": [
+		"AvatarDimensionsMixin",
+		"LivingEntityMovementMixin",
+		"PlayerParkourMixin",
+		"ServerMoveValidationMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}
