@@ -29,13 +29,14 @@ Monorepo Fabric para **Minecraft 26.3** (Java 25) reunindo dois projetos complem
 ```
 
 Os artefatos compilados são gerados em:
-* `hydrostat/build/libs/hydrostat-0.0.0.jar`
-* `parcours/build/libs/parcours-0.0.0.jar`
+* `hydrostat/build/libs/hydrostat-0.5.0.jar`
+* `parcours/build/libs/parcours-0.5.0.jar`
 
 ---
 
 ## Documentação e Licença
 
+* **[CHANGELOG.md](./CHANGELOG.md)** — Histórico detalhado de versões e lançamentos (`v0.0.0`–`v0.5.0`).
 * **[AGENTS.md](./AGENTS.md)** — Fonte única de verdade técnica, assinaturas reais do bytecode da `26.3` e invariantes inegociáveis.
-* **[docs/VISION.md](./docs/VISION.md)** — Pipeline arquitetural pós-pose, modelo `MuscleJoint`, ponte `Parcours -> Hydrostat` e roadmap `v0.0.0`–`v0.5.0+`.
+* **[docs/VISION.md](./docs/VISION.md)** — Pipeline arquitetural pós-pose, modelo `MuscleJoint`, ponte `Parcours -> Hydrostat` e roadmap `v0.0.0`–`v0.6.0+`.
 * **[LICENSE](./LICENSE)** — *All Rights Reserved — Non-Commercial Dependency & Modpack Exception*.
