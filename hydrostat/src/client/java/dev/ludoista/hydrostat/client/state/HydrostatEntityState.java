@@ -94,6 +94,8 @@ public final class HydrostatEntityState {
 	private float prevFilteredVelX;
 	private float prevFilteredVelY;
 	private float prevFilteredVelZ;
+	private float filteredHorizSpeed;
+	private float prevFilteredHorizSpeed;
 	private float prevBodyRotDeg;
 	private float prevLookYawDeg;
 	private boolean wasOnGround = true;
@@ -255,6 +257,9 @@ public final class HydrostatEntityState {
 	private float leftArmVanillaCancelXRot;
 	private float lastTotalLegCancelRight;
 	private float lastTotalLegCancelLeft;
+	private float lastVanillaRightLegXRot;
+	private float lastVanillaLeftLegXRot;
+	private boolean wasParkourLegOverride;
 	private float lastDesiredRightLegXRot;
 	private float lastDesiredLeftLegXRot;
 	private float lastRightVanillaArmFactor;
@@ -286,20 +291,25 @@ public final class HydrostatEntityState {
 	private float maxAllowedForwardPitch = MAX_TORSO_PITCH;
 	private float maxAllowedBackwardPitch = -MAX_TORSO_PITCH;
 
+	private static final int MUSCLE_JOINT_COUNT = 44;
+
+	private final MuscleJoint[] allJoints = new MuscleJoint[MUSCLE_JOINT_COUNT];
+	private int registeredJointCount;
+
 	// Upper-body inertial & hydrostatic muscle joints
-	private final MuscleJoint torsoPitch = new MuscleJoint(-MAX_TORSO_PITCH, MAX_TORSO_PITCH);
-	private final MuscleJoint torsoRoll = new MuscleJoint(-MAX_TORSO_ROLL, MAX_TORSO_ROLL);
-	private final MuscleJoint torsoYawDrag = new MuscleJoint(-MAX_TORSO_YAW, MAX_TORSO_YAW);
-	private final MuscleJoint headYawDrag = new MuscleJoint(-MAX_HEAD_YAW, MAX_HEAD_YAW);
-	private final MuscleJoint headPitchDrag = new MuscleJoint(-MAX_HEAD_PITCH, MAX_HEAD_PITCH);
-	private final MuscleJoint armPitchInertia = new MuscleJoint(-MAX_ARM_PITCH, MAX_ARM_PITCH);
-	private final MuscleJoint armRollInertia = new MuscleJoint(-MAX_ARM_ROLL, MAX_ARM_ROLL);
-	private final MuscleJoint verticalSquash = new MuscleJoint(MIN_SQUASH_PX, MAX_SQUASH_PX);
+	private final MuscleJoint torsoPitch = registerJoint(-MAX_TORSO_PITCH, MAX_TORSO_PITCH);
+	private final MuscleJoint torsoRoll = registerJoint(-MAX_TORSO_ROLL, MAX_TORSO_ROLL);
+	private final MuscleJoint torsoYawDrag = registerJoint(-MAX_TORSO_YAW, MAX_TORSO_YAW);
+	private final MuscleJoint headYawDrag = registerJoint(-MAX_HEAD_YAW, MAX_HEAD_YAW);
+	private final MuscleJoint headPitchDrag = registerJoint(-MAX_HEAD_PITCH, MAX_HEAD_PITCH);
+	private final MuscleJoint armPitchInertia = registerJoint(-MAX_ARM_PITCH, MAX_ARM_PITCH);
+	private final MuscleJoint armRollInertia = registerJoint(-MAX_ARM_ROLL, MAX_ARM_ROLL);
+	private final MuscleJoint verticalSquash = registerJoint(MIN_SQUASH_PX, MAX_SQUASH_PX);
 
 	// Dedicated additive landing absorption & recovery layer (runs smoothly over active locomotion)
-	private final MuscleJoint landingSquash = new MuscleJoint(-0.40f, 3.8f);
-	private final MuscleJoint landingLean = new MuscleJoint(-0.10f, 0.48f);
-	private final MuscleJoint landingArmBrace = new MuscleJoint(-0.12f, 0.75f);
+	private final MuscleJoint landingSquash = registerJoint(-0.40f, 3.8f);
+	private final MuscleJoint landingLean = registerJoint(-0.10f, 0.48f);
+	private final MuscleJoint landingArmBrace = registerJoint(-0.12f, 0.75f);
 
 	// World-space foot-locking stepper, grounded gait choreographer, held-tool choreographer & pelvis coupling
 	private final FootGroundProbe footProbe = new FootGroundProbe();
@@ -307,38 +317,38 @@ public final class HydrostatEntityState {
 	private final GroundedGaitChoreographer gaitChoreographer = new GroundedGaitChoreographer();
 	private final HeldToolChoreographer toolChoreographer = new HeldToolChoreographer();
 	private final ElytraWingsuitChoreographer elytraChoreographer = new ElytraWingsuitChoreographer();
-	private final MuscleJoint hipYOffset = new MuscleJoint(-MAX_VISUAL_OFFSET_PX, MAX_VISUAL_OFFSET_PX);
-	private final MuscleJoint hipRoll = new MuscleJoint(-MAX_HIP_ROLL, MAX_HIP_ROLL);
+	private final MuscleJoint hipYOffset = registerJoint(-MAX_VISUAL_OFFSET_PX, MAX_VISUAL_OFFSET_PX);
+	private final MuscleJoint hipRoll = registerJoint(-MAX_HIP_ROLL, MAX_HIP_ROLL);
 
 	// Smooth airborne leg pose joints (departure stretch, pure mid-air inertia, ballistic landing reach)
-	private final MuscleJoint airRightLegY = new MuscleJoint(-3.6f, 3.2f);
-	private final MuscleJoint airRightLegZ = new MuscleJoint(-3.6f, 3.6f);
-	private final MuscleJoint airRightLegXRot = new MuscleJoint(-1.05f, 0.95f);
-	private final MuscleJoint airRightLegZRot = new MuscleJoint(-0.55f, 0.55f);
-	private final MuscleJoint airLeftLegY = new MuscleJoint(-3.6f, 3.2f);
-	private final MuscleJoint airLeftLegZ = new MuscleJoint(-3.6f, 3.6f);
-	private final MuscleJoint airLeftLegXRot = new MuscleJoint(-1.05f, 0.95f);
-	private final MuscleJoint airLeftLegZRot = new MuscleJoint(-0.55f, 0.55f);
+	private final MuscleJoint airRightLegY = registerJoint(-3.6f, 3.2f);
+	private final MuscleJoint airRightLegZ = registerJoint(-3.6f, 3.6f);
+	private final MuscleJoint airRightLegXRot = registerJoint(-1.05f, 0.95f);
+	private final MuscleJoint airRightLegZRot = registerJoint(-0.55f, 0.55f);
+	private final MuscleJoint airLeftLegY = registerJoint(-3.6f, 3.2f);
+	private final MuscleJoint airLeftLegZ = registerJoint(-3.6f, 3.6f);
+	private final MuscleJoint airLeftLegXRot = registerJoint(-1.05f, 0.95f);
+	private final MuscleJoint airLeftLegZRot = registerJoint(-0.55f, 0.55f);
 
 	// Environment sensor, rigid-body repulsion & smooth 3D arm/body contact joints
 	private final EnvironmentContextProbe envProbe = new EnvironmentContextProbe();
-	private final MuscleJoint rightArmProcXRot = new MuscleJoint(-2.85f, 1.95f);
-	private final MuscleJoint rightArmProcYRot = new MuscleJoint(-1.25f, 1.25f);
-	private final MuscleJoint rightArmProcZRot = new MuscleJoint(-1.75f, 1.75f);
-	private final MuscleJoint rightArmProcXOff = new MuscleJoint(-2.4f, 2.4f);
-	private final MuscleJoint rightArmProcZOff = new MuscleJoint(-2.4f, 2.4f);
+	private final MuscleJoint rightArmProcXRot = registerJoint(-2.85f, 1.95f);
+	private final MuscleJoint rightArmProcYRot = registerJoint(-1.25f, 1.25f);
+	private final MuscleJoint rightArmProcZRot = registerJoint(-1.75f, 1.75f);
+	private final MuscleJoint rightArmProcXOff = registerJoint(-2.4f, 2.4f);
+	private final MuscleJoint rightArmProcZOff = registerJoint(-2.4f, 2.4f);
 
-	private final MuscleJoint leftArmProcXRot = new MuscleJoint(-2.85f, 1.95f);
-	private final MuscleJoint leftArmProcYRot = new MuscleJoint(-1.25f, 1.25f);
-	private final MuscleJoint leftArmProcZRot = new MuscleJoint(-1.75f, 1.75f);
-	private final MuscleJoint leftArmProcXOff = new MuscleJoint(-2.4f, 2.4f);
-	private final MuscleJoint leftArmProcZOff = new MuscleJoint(-2.4f, 2.4f);
+	private final MuscleJoint leftArmProcXRot = registerJoint(-2.85f, 1.95f);
+	private final MuscleJoint leftArmProcYRot = registerJoint(-1.25f, 1.25f);
+	private final MuscleJoint leftArmProcZRot = registerJoint(-1.75f, 1.75f);
+	private final MuscleJoint leftArmProcXOff = registerJoint(-2.4f, 2.4f);
+	private final MuscleJoint leftArmProcZOff = registerJoint(-2.4f, 2.4f);
 
-	private final MuscleJoint contextTorsoXOff = new MuscleJoint(-3.2f, 3.2f);
-	private final MuscleJoint contextTorsoYOff = new MuscleJoint(-2.0f, 3.6f);
-	private final MuscleJoint contextTorsoZOff = new MuscleJoint(-3.0f, 3.2f);
-	private final MuscleJoint contextTorsoPitch = new MuscleJoint(-0.38f, 0.50f);
-	private final MuscleJoint contextTorsoRoll = new MuscleJoint(-0.30f, 0.30f);
+	private final MuscleJoint contextTorsoXOff = registerJoint(-3.2f, 3.2f);
+	private final MuscleJoint contextTorsoYOff = registerJoint(-2.0f, 3.6f);
+	private final MuscleJoint contextTorsoZOff = registerJoint(-3.0f, 3.2f);
+	private final MuscleJoint contextTorsoPitch = registerJoint(-0.38f, 0.50f);
+	private final MuscleJoint contextTorsoRoll = registerJoint(-0.30f, 0.30f);
 
 	// Pose-space inertialization for smooth state/bypass/combat transitions
 	private final PoseInertializer poseInertializer = new PoseInertializer();
@@ -348,16 +358,16 @@ public final class HydrostatEntityState {
 	private boolean prevBypassElytra;
 	private boolean prevBypassClimbing;
 	private boolean prevBypassMounted;
-	private final MuscleJoint contextHeadPitch = new MuscleJoint(-0.30f, 0.28f);
-	private final MuscleJoint actionHeadRoll = new MuscleJoint(-0.18f, 0.18f);
+	private final MuscleJoint contextHeadPitch = registerJoint(-0.30f, 0.28f);
+	private final MuscleJoint actionHeadRoll = registerJoint(-0.18f, 0.18f);
 
 	// Universal ArmPose transition dampers: absorb instantaneous Vanilla snaps (spyglass, spear, shield, bow, item switch)
-	private final MuscleJoint rightPoseTransX = new MuscleJoint(-2.6f, 2.6f);
-	private final MuscleJoint rightPoseTransY = new MuscleJoint(-2.2f, 2.2f);
-	private final MuscleJoint rightPoseTransZ = new MuscleJoint(-2.2f, 2.2f);
-	private final MuscleJoint leftPoseTransX = new MuscleJoint(-2.6f, 2.6f);
-	private final MuscleJoint leftPoseTransY = new MuscleJoint(-2.2f, 2.2f);
-	private final MuscleJoint leftPoseTransZ = new MuscleJoint(-2.2f, 2.2f);
+	private final MuscleJoint rightPoseTransX = registerJoint(-2.6f, 2.6f);
+	private final MuscleJoint rightPoseTransY = registerJoint(-2.2f, 2.2f);
+	private final MuscleJoint rightPoseTransZ = registerJoint(-2.2f, 2.2f);
+	private final MuscleJoint leftPoseTransX = registerJoint(-2.6f, 2.6f);
+	private final MuscleJoint leftPoseTransY = registerJoint(-2.2f, 2.2f);
+	private final MuscleJoint leftPoseTransZ = registerJoint(-2.2f, 2.2f);
 	private HumanoidModel.ArmPose prevRightArmPose;
 	private HumanoidModel.ArmPose prevLeftArmPose;
 	private float lastVanillaRightX, lastVanillaRightY, lastVanillaRightZ;
@@ -424,6 +434,85 @@ public final class HydrostatEntityState {
 
 	public long lastSimulatedFrame() {
 		return this.lastSimulatedFrame;
+	}
+
+	public boolean copyDebugPoseSnapshot(float[] out) {
+		if (out == null || out.length < 48) {
+			return false;
+		}
+		out[0] = this.bodyXOffset;
+		out[1] = this.bodyYOffset;
+		out[2] = this.bodyZOffset;
+		out[3] = this.bodyXRot;
+		out[4] = this.bodyYRot;
+		out[5] = this.bodyZRot;
+
+		out[6] = this.headXOffset;
+		out[7] = this.headYOffset;
+		out[8] = this.headZOffset;
+		out[9] = this.headXRot;
+		out[10] = this.headYRot;
+		out[11] = this.headZRot;
+
+		out[12] = this.rightArmXOffset;
+		out[13] = this.rightArmYOffset;
+		out[14] = this.rightArmZOffset;
+		out[15] = this.rightArmXRot;
+		out[16] = this.rightArmYRot;
+		out[17] = this.rightArmZRot;
+
+		out[18] = this.leftArmXOffset;
+		out[19] = this.leftArmYOffset;
+		out[20] = this.leftArmZOffset;
+		out[21] = this.leftArmXRot;
+		out[22] = this.leftArmYRot;
+		out[23] = this.leftArmZRot;
+
+		out[24] = this.rightLegXOffset;
+		out[25] = this.rightLegYOffset;
+		out[26] = this.rightLegZOffset;
+		out[27] = this.rightLegXRot;
+		out[28] = this.rightLegYRot;
+		out[29] = this.rightLegZRot;
+
+		out[30] = this.leftLegXOffset;
+		out[31] = this.leftLegYOffset;
+		out[32] = this.leftLegZOffset;
+		out[33] = this.leftLegXRot;
+		out[34] = this.leftLegYRot;
+		out[35] = this.leftLegZRot;
+
+		out[36] = this.parkourSolver.activeWeight;
+		out[37] = this.parkourSolver.getUnderWeight();
+		out[38] = this.parkourSolver.getRollPhase();
+		out[39] = this.parkourSolver.getCompactBlend();
+		out[40] = this.parkourSolver.stepAbsorbYPx;
+		out[41] = this.parkourSolver.getLegOverrideWeight();
+		out[42] = this.lastVanillaRightLegXRot;
+		out[43] = this.parkourSolver.bodyYOffsetPx;
+		out[44] = this.parkourSolver.bodyZOffsetPx;
+		out[45] = this.hasActiveDeltas ? 1.0f : 0.0f;
+		out[46] = this.poseInertializer.isActive() ? 1.0f : 0.0f;
+		out[47] = this.prevBodyRotDeg;
+		if (out.length >= 64) {
+			out[48] = this.parkourSolver.getBarPoleWeight();
+			out[49] = this.parkourSolver.getDiveVaultWeight();
+			out[50] = this.parkourSolver.getWallRunWeight();
+			out[51] = this.parkourSolver.getSlideWeight();
+			out[52] = this.parkourSolver.getCatCombinedWeight();
+			out[53] = this.parkourSolver.getWallKickWeight();
+			out[54] = this.parkourSolver.rightArmOverrideWeight;
+			out[55] = this.parkourSolver.leftArmOverrideWeight;
+			out[56] = this.parkourSolver.getLiveCeilingClearance();
+			out[57] = this.parkourSolver.isUnderAxialSpinActive() ? 1.0f : 0.0f;
+			out[58] = this.poseInertializer.getRemainingSeconds();
+			out[59] = (float) this.parkourSolver.getBarPoleRenderMode();
+			out[60] = this.parkourSolver.getBarPoleClimbPhase();
+			out[61] = this.parkourSolver.getBarPoleLegPendulumPitch();
+			out[62] = this.parkourSolver.getBarPoleLegPendulumRoll();
+			out[63] = this.lastSprintFactor;
+		}
+		return true;
 	}
 
 	/**
@@ -521,6 +610,8 @@ public final class HydrostatEntityState {
 				float pausedVanillaRightArm = computeVanillaArmXRot(pausedWalkPhase, pausedWalkSpeed, pausedSpeedValue, true);
 				float pausedVanillaLeftArm = computeVanillaArmXRot(pausedWalkPhase, pausedWalkSpeed, pausedSpeedValue, false);
 
+				this.lastVanillaRightLegXRot = pausedVanillaRightLeg;
+				this.lastVanillaLeftLegXRot = -pausedVanillaRightLeg;
 				this.solvedRightLegXRotDelta = this.lastDesiredRightLegXRot - pausedVanillaRightLeg * this.lastTotalLegCancelRight;
 				this.solvedLeftLegXRotDelta = this.lastDesiredLeftLegXRot + pausedVanillaRightLeg * this.lastTotalLegCancelLeft;
 				this.rightArmVanillaCancelXRot = -pausedVanillaRightArm * this.lastRightVanillaArmFactor + this.lastRightItemLiftCancel;
@@ -539,8 +630,7 @@ public final class HydrostatEntityState {
 		// so discovering new chunks never triggers a false teleport reset!
 		double effectiveTeleportDistSq = renderState.isFallFlying ? 400.0 : TELEPORT_DIST_SQ;
 		if (!this.hasHistory || frameGap > MAX_FRAME_GAP_BEFORE_RESET || distSq > effectiveTeleportDistSq) {
-			resetHistory(avatar, renderState, curX, curY, curZ, bodyRotDeg, onGround);
-			zeroAllJointVelocities();
+			resetHistory(avatar, renderState, config, curX, curY, curZ, bodyRotDeg, onGround);
 			bakeDeltas(config, 0.0f);
 			return;
 		}
@@ -598,6 +688,14 @@ public final class HydrostatEntityState {
 		this.filteredVelX += (rawVelX - this.filteredVelX) * velAlpha;
 		this.filteredVelY += (rawVelY - this.filteredVelY) * velAlpha;
 		this.filteredVelZ += (rawVelZ - this.filteredVelZ) * velAlpha;
+
+		float rawHorizSpeed = Mth.sqrt(rawVelX * rawVelX + rawVelZ * rawVelZ);
+		// Preserve reversal sign ONLY on >90-deg opposite-direction cuts so smooth turns have zero chord-shortening dip
+		boolean reversingCut = (rawVelX * this.filteredVelX + rawVelZ * this.filteredVelZ) < -0.05f;
+		float signedRawSpeed = reversingCut ? -rawHorizSpeed : rawHorizSpeed;
+		this.prevFilteredHorizSpeed = this.filteredHorizSpeed;
+		this.filteredHorizSpeed = Math.max(0.0f, this.filteredHorizSpeed + (signedRawSpeed - this.filteredHorizSpeed) * velAlpha);
+		float tangentialAcc = clamp((this.filteredHorizSpeed - this.prevFilteredHorizSpeed) / clampedDt, -26.0f, 26.0f);
 
 		float accX = clamp((this.filteredVelX - this.prevFilteredVelX) / clampedDt, -26.0f, 26.0f);
 		float accY = clamp((this.filteredVelY - this.prevFilteredVelY) / clampedDt, -30.0f, 30.0f);
@@ -1400,9 +1498,8 @@ public final class HydrostatEntityState {
 		this.prevBypassClimbing = isClimbing;
 		this.prevBypassMounted = isMounted;
 
-		// Pass instantaneous tick velocity (rawVelX/Z) to footStepper so launches (0 -> +), cuts (- -> +),
-		// and braking (+ -> -) trigger on the very first frame without 70ms low-pass filter lag!
-		float rawHorizSpeed = Mth.sqrt(rawVelX * rawVelX + rawVelZ * rawVelZ);
+		// Pass instantaneous tick velocity (rawVelX/Z) and true scalar tangential acceleration to footStepper
+		// so launches (0 -> +), cuts (- -> +), and braking (+ -> -) trigger cleanly without centripetal turn false positives!
 		float extraStepLiftBlocks = wadeFactor * 0.16f * clamp(ctxScale, 0.0f, 1.2f);
 		this.footStepper.step(
 			avatar.level(),
@@ -1414,7 +1511,7 @@ public final class HydrostatEntityState {
 			rawVelY,
 			rawVelZ,
 			rawHorizSpeed,
-			localAccFwd,
+			tangentialAcc,
 			footGroundActive,
 			justLanded || justResumedFootGround || bcFullBodyJustEnded,
 			this.jumpLeadRight,
@@ -1430,6 +1527,8 @@ public final class HydrostatEntityState {
 		float walkPhase = renderState.walkAnimationPos * 0.6662f;
 		float vanillaRightLegXRot = computeVanillaLegXRot(walkPhase, walkSpeed, speedValue);
 		float vanillaLeftLegXRot = -vanillaRightLegXRot;
+		this.lastVanillaRightLegXRot = vanillaRightLegXRot;
+		this.lastVanillaLeftLegXRot = vanillaLeftLegXRot;
 		float vanillaRightArmXRot = computeVanillaArmXRot(walkPhase, walkSpeed, speedValue, true);
 		float vanillaLeftArmXRot = computeVanillaArmXRot(walkPhase, walkSpeed, speedValue, false);
 
@@ -1475,12 +1574,13 @@ public final class HydrostatEntityState {
 			clampedDt
 		);
 
-		if (footSystemActive && onGround && (this.footStepper.rightJustPlanted || this.footStepper.leftJustPlanted)) {
+		float parkourLegFree = 1.0f - clamp(this.parkourSolver.getLegOverrideWeight(), 0.0f, 1.0f);
+		if (footSystemActive && onGround && parkourLegFree > 0.05f && (this.footStepper.rightJustPlanted || this.footStepper.leftJustPlanted)) {
 			float stepBoost = clamp(config.footAdaptationIntensity, 0.5f, 1.4f);
-			float impact = this.footStepper.lastPlantImpact * stepBoost * g;
+			float impact = this.footStepper.lastPlantImpact * stepBoost * g * parkourLegFree;
 			this.torsoPitch.addImpulse(0.22f * impact);
 			if (this.gaitChoreographer.recoilImpactImpulse > 0.01f && landingScale > 1.0e-4f) {
-				this.landingSquash.addImpulse(this.gaitChoreographer.recoilImpactImpulse * landingScale);
+				this.landingSquash.addImpulse(this.gaitChoreographer.recoilImpactImpulse * landingScale * parkourLegFree);
 			}
 		}
 
@@ -1499,16 +1599,16 @@ public final class HydrostatEntityState {
 		float reachHipDropPx = renderState.isCrouching ? 0.0f : clamp(maxFrontReachBlocks * 1.15f, 0.0f, 0.85f) * gaitWalkBlend * (1.0f - gaitSprintBlend);
 		this.currentHipStaticYPx = (geometricHipDropPx * 0.55f + reachHipDropPx * 0.45f) * footExprScale;
 
-		float hipYTargetPx = renderState.isCrouching
+		float hipYTargetPx = (renderState.isCrouching
 			? clamp((0.35f + this.gaitChoreographer.pelvisBouncePx * 0.35f) * footExprScale, -0.4f, 1.2f)
-			: clamp((geometricHipDropPx + reachHipDropPx + this.gaitChoreographer.pelvisBouncePx) * footExprScale, -2.8f, 3.2f);
+			: clamp((geometricHipDropPx + reachHipDropPx + this.gaitChoreographer.pelvisBouncePx) * footExprScale, -2.8f, 3.2f)) * parkourLegFree;
 		this.hipYOffset.step(hipYTargetPx, k * 1.35f, c * 2.05f, clampedDt);
 
 		float effectiveHipYOffsetPx = GroundedGaitChoreographer.softClamp(
 			(this.verticalSquash.value() + this.landingSquash.value() + this.hipYOffset.value() + this.contextTorsoYOff.value()) * this.poseWeight,
 			MAX_VISUAL_OFFSET_PX
 		);
-		float effectiveHipShiftXPx = this.gaitChoreographer.pelvisShiftXPx * footExprScale;
+		float effectiveHipShiftXPx = this.gaitChoreographer.pelvisShiftXPx * footExprScale * parkourLegFree;
 
 		// 2B. ANALYTIC LEG IK SOLVED FROM THE SHIFTED PELVIS + VIRTUAL KNEE TUCK
 		float crouchHipZPx = renderState.isCrouching ? 4.0f : 0.0f;
@@ -2017,7 +2117,8 @@ public final class HydrostatEntityState {
 
 		float anatomicalSprintLean = (0.06f * runEnergy + 0.13f * sprintFactor) * accelScale
 			+ this.gaitChoreographer.torsoPitchBonusRad * footExprScale;
-		float brakeLeanPitch = localAccFwd < -5.5f ? clamp((localAccFwd + 5.5f) * 0.018f, -0.18f, 0.0f) * accelScale : 0.0f;
+		float fwdBrakeAcc = localVelFwd >= 0.0f ? tangentialAcc : localAccFwd;
+		float brakeLeanPitch = fwdBrakeAcc < -5.5f ? clamp((fwdBrakeAcc + 5.5f) * 0.018f, -0.18f, 0.0f) * accelScale : 0.0f;
 
 		// Delayed edge-teetering balance pose: only engages after standing/perching on a block tip for > 0.38s
 		// so simply stepping down a block never triggers a false balance wobble.
@@ -3284,13 +3385,40 @@ public final class HydrostatEntityState {
 			pkRightX = -Mth.cos(effYawRad);
 			pkRightZ = -Mth.sin(effYawRad);
 		}
+		if (this.parkourSolver.isSlideActiveOrBlending() && avatar.level() != null) {
+			double frontGroundY = this.footProbe.sampleGroundY(avatar.level(), curX + pkFwdX * 0.55, curY, curZ + pkFwdZ * 0.55, 0.55, 0.90);
+			double backGroundY = this.footProbe.sampleGroundY(avatar.level(), curX - pkFwdX * 0.45, curY, curZ - pkFwdZ * 0.45, 0.55, 0.90);
+			float frontRelY = Double.isNaN(frontGroundY) ? 0.0f : (float) (frontGroundY - curY);
+			float backRelY = Double.isNaN(backGroundY) ? 0.0f : (float) (backGroundY - curY);
+			this.parkourSolver.submitSlideEnvironment(frontRelY, backRelY, this.envProbe.ceilingClearanceBlocks);
+		}
+		this.parkourSolver.setVanillaHeadPitchRad(renderState.xRot * DEG_TO_RAD);
+		this.parkourSolver.setVanillaLimbXRot(vanillaRightArmXRot, vanillaLeftArmXRot, vanillaRightLegXRot, vanillaLeftLegXRot);
+		float effectiveCeil = this.envProbe.ceilingClearanceBlocks;
+		if (avatar.level() != null && (avatar.getBbHeight() <= 1.15f || this.parkourSolver.isProneOrCompact())) {
+			effectiveCeil = Math.min(
+				effectiveCeil,
+				this.envProbe.measureSwimCeilingClearance(avatar.level(), curX, curY, curZ, pkFwdX, pkFwdZ)
+			);
+		}
+		this.parkourSolver.setLiveCeilingClearance(effectiveCeil);
 		this.parkourSolver.step(
 			clampedDt, curX, curY, curZ, pkFwdX, pkFwdZ, pkRightX, pkRightZ,
 			localVelFwd, avatar.onGround(), parkourBypassed,
-			catRelHeadYawDeg, vanillaHeadYRad
+			catRelHeadYawDeg, vanillaHeadYRad, renderState.isCrouching,
+			renderState.mainArm == HumanoidArm.RIGHT,
+			avatar.getBbHeight() <= 1.05f,
+			avatar.level(), bodyRotDeg, lookYawRateRad
 		);
-		if (this.parkourSolver.transitionTriggered) {
-			this.poseInertializer.triggerTransition(PoseInertializer.DEFAULT_TRANSITION_DURATION);
+		boolean nowParkourLegOverride = this.parkourSolver.getLegOverrideWeight() > 0.35f;
+		if (this.wasParkourLegOverride && !nowParkourLegOverride && avatar.onGround()) {
+			this.footStepper.seedLandingStance(
+				avatar.level(), curX, curY, curZ, bodyRotDeg, rawVelX, rawVelZ, rawHorizSpeed, this.jumpLeadRight, renderState.isCrouching
+			);
+		}
+		this.wasParkourLegOverride = nowParkourLegOverride;
+		if (this.parkourSolver.transitionTriggered && this.parkourSolver.transitionDuration > 0.0f) {
+			this.poseInertializer.triggerTransition(this.parkourSolver.transitionDuration);
 		}
 
 		bakeDeltas(config, clampedDt);
@@ -3412,7 +3540,7 @@ public final class HydrostatEntityState {
 		);
 	}
 
-	private void bakeDeltas(HydrostatConfig config, float dt) {
+	void bakeDeltas(HydrostatConfig config, float dt) {
 		float w = this.poseWeight;
 		if (!config.enabled || config.globalIntensity <= 1.0e-4f || w <= 1.0e-4f) {
 			clearDeltas();
@@ -3427,7 +3555,8 @@ public final class HydrostatEntityState {
 		float gripRotInherit = BetterCombatBlendMath.twoHandedRotInheritance(twoHandedGrip);
 
 		float landingLeanRad = this.landingLean.value() * w;
-		float flowLeanRad = this.parkourSolver.getFlow() * this.lastSprintFactor * 0.14f * w * bcFullBodyFree;
+		float flowLeanRad = this.parkourSolver.getFlow() * this.lastSprintFactor * 0.14f * w * bcFullBodyFree
+			* (1.0f - clamp(this.parkourSolver.getLegOverrideWeight(), 0.0f, 1.0f));
 		float bXRot = clamp((this.torsoPitch.value() + this.contextTorsoPitch.value()) * w + landingLeanRad + flowLeanRad + this.boatRowTorsoPitch * w, this.maxAllowedBackwardPitch, this.maxAllowedForwardPitch) * bcFullBodyFree;
 		float bYRot = clamp((this.torsoYawDrag.value() + this.boatRowTorsoYaw) * w, -MAX_TORSO_YAW, MAX_TORSO_YAW) * bcFullBodyFree;
 		float hipZRot = clamp(this.hipRoll.value() * w, -MAX_HIP_ROLL, MAX_HIP_ROLL);
@@ -3549,48 +3678,124 @@ public final class HydrostatEntityState {
 		if (pkW > 1.0e-4f) {
 			float bcRightLegFree = 1.0f - this.bcRightLegWeight;
 			float bcLeftLegFree = 1.0f - this.bcLeftLegWeight;
+			float pkBodyAtten = 1.0f - clamp(this.parkourSolver.legOverrideWeight * w, 0.0f, 1.0f) * 0.85f;
 
-			this.bodyXRot += this.parkourSolver.bodyXRot * w * bcFullBodyFree;
-			this.bodyYRot += this.parkourSolver.bodyYRot * w * bcFullBodyFree;
-			this.bodyZRot += this.parkourSolver.bodyZRot * w * bcFullBodyFree;
-			this.bodyYOffset += this.parkourSolver.bodyYOffsetPx * w * bcFullBodyFree;
-			this.bodyZOffset += this.parkourSolver.bodyZOffsetPx * w * bcFullBodyFree;
+			this.bodyXRot = this.bodyXRot * pkBodyAtten + this.parkourSolver.bodyXRot * w * bcFullBodyFree;
+			this.bodyYRot = this.bodyYRot * pkBodyAtten + this.parkourSolver.bodyYRot * w * bcFullBodyFree;
+			this.bodyZRot = this.bodyZRot * pkBodyAtten + this.parkourSolver.bodyZRot * w * bcFullBodyFree;
+			this.bodyXOffset = this.bodyXOffset * pkBodyAtten + this.parkourSolver.bodyXOffsetPx * w * bcFullBodyFree;
+			this.bodyYOffset = this.bodyYOffset * pkBodyAtten + this.parkourSolver.bodyYOffsetPx * w * bcFullBodyFree;
+			this.bodyZOffset = this.bodyZOffset * pkBodyAtten + this.parkourSolver.bodyZOffsetPx * w * bcFullBodyFree;
 
-			this.headXRot += this.parkourSolver.headXRot * w * bcHeadFree;
-			this.headYRot += this.parkourSolver.headYRot * w * bcHeadFree;
-			this.headZRot += this.parkourSolver.headZRot * w * bcHeadFree;
-			this.headYOffset += this.parkourSolver.bodyYOffsetPx * w * bcHeadFree;
-			this.headZOffset += this.parkourSolver.bodyZOffsetPx * w * bcHeadFree;
+			// Recompute exact ZYX shoulder deltas from the final parkour-blended torso orientation
+			float pkSinX = safeSin(this.bodyXRot);
+			float pkCosX = safeCos(this.bodyXRot);
+			float pkSinY = safeSin(this.bodyYRot);
+			float pkCosY = safeCos(this.bodyYRot);
+			float pkSinZ = safeSin(this.bodyZRot);
+			float pkCosZ = safeCos(this.bodyZRot);
+			float pkRShDx = GroundedGaitChoreographer.shoulderDeltaX(-SHOULDER_X_PX, SHOULDER_Y_PX, pkSinX, pkCosX, pkSinY, pkCosY, pkSinZ, pkCosZ);
+			float pkRShDy = GroundedGaitChoreographer.shoulderDeltaY(-SHOULDER_X_PX, SHOULDER_Y_PX, pkSinX, pkCosX, pkSinY, pkCosY, pkSinZ, pkCosZ);
+			float pkRShDz = GroundedGaitChoreographer.shoulderDeltaZ(-SHOULDER_X_PX, SHOULDER_Y_PX, pkSinX, pkSinY, pkCosY);
+			float pkLShDx = GroundedGaitChoreographer.shoulderDeltaX(SHOULDER_X_PX, SHOULDER_Y_PX, pkSinX, pkCosX, pkSinY, pkCosY, pkSinZ, pkCosZ);
+			float pkLShDy = GroundedGaitChoreographer.shoulderDeltaY(SHOULDER_X_PX, SHOULDER_Y_PX, pkSinX, pkCosX, pkSinY, pkCosY, pkSinZ, pkCosZ);
+			float pkLShDz = GroundedGaitChoreographer.shoulderDeltaZ(SHOULDER_X_PX, SHOULDER_Y_PX, pkSinX, pkSinY, pkCosY);
+
+			this.headXRot = this.headXRot * pkBodyAtten + this.parkourSolver.headXRot * w * bcHeadFree;
+			this.headYRot = this.headYRot * pkBodyAtten + this.parkourSolver.headYRot * w * bcHeadFree;
+			this.headZRot = this.headZRot * pkBodyAtten + this.parkourSolver.headZRot * w * bcHeadFree;
+			boolean hasExplicitHeadOff = Math.abs(this.parkourSolver.headYOffsetPx) > 1.0e-4f
+				|| Math.abs(this.parkourSolver.headZOffsetPx) > 1.0e-4f
+				|| Math.abs(this.parkourSolver.headXOffsetPx) > 1.0e-4f;
+			if (hasExplicitHeadOff) {
+				this.headXOffset = this.headXOffset * pkBodyAtten + this.parkourSolver.headXOffsetPx * w * bcHeadFree;
+				this.headYOffset = this.headYOffset * pkBodyAtten + this.parkourSolver.headYOffsetPx * w * bcHeadFree;
+				this.headZOffset = this.headZOffset * pkBodyAtten + this.parkourSolver.headZOffsetPx * w * bcHeadFree;
+			} else {
+				this.headXOffset = this.bodyXOffset;
+				this.headYOffset = this.bodyYOffset;
+				this.headZOffset = this.bodyZOffset;
+			}
+
+			boolean pkExplicitArms = this.parkourSolver.hasExplicitArmOffsets;
+			boolean pkPreCancelled = this.parkourSolver.preCancelledVanilla;
 
 			float rArmPk = this.parkourSolver.rightArmOverrideWeight * w * bcRightArmFree * this.rightArmFreeBlend;
 			if (rArmPk > 1.0e-4f) {
-				this.rightArmXRot = Mth.lerp(rArmPk, this.rightArmXRot, this.parkourSolver.rightArmXRot + this.rightArmVanillaCancelXRot);
+				float targetRArmX = pkPreCancelled ? this.parkourSolver.rightArmXRot : (this.parkourSolver.rightArmXRot + this.rightArmVanillaCancelXRot);
+				this.rightArmXRot = Mth.lerp(rArmPk, this.rightArmXRot, targetRArmX);
 				this.rightArmZRot = Mth.lerp(rArmPk, this.rightArmZRot, this.parkourSolver.rightArmZRot);
-				this.rightArmYOffset += this.parkourSolver.bodyYOffsetPx * rArmPk;
-				this.rightArmZOffset += (this.parkourSolver.bodyZOffsetPx + this.parkourSolver.rightArmZOffsetPx) * rArmPk;
+				if (pkExplicitArms) {
+					this.rightArmXOffset = Mth.lerp(rArmPk, this.rightArmXOffset, this.parkourSolver.rightArmXOffsetPx);
+					this.rightArmYOffset = Mth.lerp(rArmPk, this.rightArmYOffset, this.parkourSolver.rightArmYOffsetPx);
+					this.rightArmZOffset = Mth.lerp(rArmPk, this.rightArmZOffset, this.parkourSolver.rightArmZOffsetPx);
+				} else {
+					this.rightArmXOffset = Mth.lerp(rArmPk, this.rightArmXOffset, this.bodyXOffset + pkRShDx * gripRotInherit);
+					this.rightArmYOffset = Mth.lerp(rArmPk, this.rightArmYOffset, this.bodyYOffset + pkRShDy * gripRotInherit);
+					this.rightArmZOffset = Mth.lerp(rArmPk, this.rightArmZOffset, this.bodyZOffset + pkRShDz * gripRotInherit + this.parkourSolver.rightArmZOffsetPx);
+				}
 			}
 			float lArmPk = this.parkourSolver.leftArmOverrideWeight * w * bcLeftArmFree * this.leftArmFreeBlend;
 			if (lArmPk > 1.0e-4f) {
-				this.leftArmXRot = Mth.lerp(lArmPk, this.leftArmXRot, this.parkourSolver.leftArmXRot + this.leftArmVanillaCancelXRot);
+				float targetLArmX = pkPreCancelled ? this.parkourSolver.leftArmXRot : (this.parkourSolver.leftArmXRot + this.leftArmVanillaCancelXRot);
+				this.leftArmXRot = Mth.lerp(lArmPk, this.leftArmXRot, targetLArmX);
 				this.leftArmZRot = Mth.lerp(lArmPk, this.leftArmZRot, this.parkourSolver.leftArmZRot);
-				this.leftArmYOffset += this.parkourSolver.bodyYOffsetPx * lArmPk;
-				this.leftArmZOffset += (this.parkourSolver.bodyZOffsetPx + this.parkourSolver.leftArmZOffsetPx) * lArmPk;
+				if (pkExplicitArms) {
+					this.leftArmXOffset = Mth.lerp(lArmPk, this.leftArmXOffset, this.parkourSolver.leftArmXOffsetPx);
+					this.leftArmYOffset = Mth.lerp(lArmPk, this.leftArmYOffset, this.parkourSolver.leftArmYOffsetPx);
+					this.leftArmZOffset = Mth.lerp(lArmPk, this.leftArmZOffset, this.parkourSolver.leftArmZOffsetPx);
+				} else {
+					this.leftArmXOffset = Mth.lerp(lArmPk, this.leftArmXOffset, this.bodyXOffset + pkLShDx * gripRotInherit);
+					this.leftArmYOffset = Mth.lerp(lArmPk, this.leftArmYOffset, this.bodyYOffset + pkLShDy * gripRotInherit);
+					this.leftArmZOffset = Mth.lerp(lArmPk, this.leftArmZOffset, this.bodyZOffset + pkLShDz * gripRotInherit + this.parkourSolver.leftArmZOffsetPx);
+				}
 			}
 
 			float rLegPk = this.parkourSolver.legOverrideWeight * w * bcRightLegFree;
 			if (rLegPk > 1.0e-4f) {
-				this.rightLegXRot = Mth.lerp(rLegPk, this.rightLegXRot, this.parkourSolver.rightLegXRot - this.lastTotalLegCancelRight);
+				float targetRLegX = pkPreCancelled ? this.parkourSolver.rightLegXRot : (this.parkourSolver.rightLegXRot - this.lastVanillaRightLegXRot * this.lastTotalLegCancelRight);
+				this.rightLegXRot = Mth.lerp(rLegPk, this.rightLegXRot, targetRLegX);
+				this.rightLegYRot = Mth.lerp(rLegPk, this.rightLegYRot, this.parkourSolver.rightLegYRot);
 				this.rightLegZRot = Mth.lerp(rLegPk, this.rightLegZRot, this.parkourSolver.rightLegZRot);
+				this.rightLegXOffset = Mth.lerp(rLegPk, this.rightLegXOffset, this.parkourSolver.rightLegXOffsetPx);
 				this.rightLegYOffset = Mth.lerp(rLegPk, this.rightLegYOffset, this.parkourSolver.rightLegYOffsetPx);
 				this.rightLegZOffset = Mth.lerp(rLegPk, this.rightLegZOffset, this.parkourSolver.rightLegZOffsetPx);
 			}
 			float lLegPk = this.parkourSolver.legOverrideWeight * w * bcLeftLegFree;
 			if (lLegPk > 1.0e-4f) {
-				this.leftLegXRot = Mth.lerp(lLegPk, this.leftLegXRot, this.parkourSolver.leftLegXRot - this.lastTotalLegCancelLeft);
+				float targetLLegX = pkPreCancelled ? this.parkourSolver.leftLegXRot : (this.parkourSolver.leftLegXRot - this.lastVanillaLeftLegXRot * this.lastTotalLegCancelLeft);
+				this.leftLegXRot = Mth.lerp(lLegPk, this.leftLegXRot, targetLLegX);
+				this.leftLegYRot = Mth.lerp(lLegPk, this.leftLegYRot, this.parkourSolver.leftLegYRot);
 				this.leftLegZRot = Mth.lerp(lLegPk, this.leftLegZRot, this.parkourSolver.leftLegZRot);
+				this.leftLegXOffset = Mth.lerp(lLegPk, this.leftLegXOffset, this.parkourSolver.leftLegXOffsetPx);
 				this.leftLegYOffset = Mth.lerp(lLegPk, this.leftLegYOffset, this.parkourSolver.leftLegYOffsetPx);
 				this.leftLegZOffset = Mth.lerp(lLegPk, this.leftLegZOffset, this.parkourSolver.leftLegZOffsetPx);
 			}
+
+			// Dynamic softClamp release for ground/bar maneuvers (strictly 4.0px when parkourTransWeight == 0)
+			float parkourTransWeight = Math.max(
+				Math.max(this.parkourSolver.getProneGroundWeight(), this.parkourSolver.getSlideRollWeight()),
+				this.parkourSolver.getBarPoleWeight()
+			);
+			float maxPx = Mth.lerp(parkourTransWeight, MAX_VISUAL_OFFSET_PX, 22.0f);
+			this.bodyXOffset = GroundedGaitChoreographer.softClamp(this.bodyXOffset, maxPx);
+			this.bodyYOffset = GroundedGaitChoreographer.softClamp(this.bodyYOffset, maxPx);
+			this.bodyZOffset = GroundedGaitChoreographer.softClamp(this.bodyZOffset, maxPx);
+			this.headXOffset = GroundedGaitChoreographer.softClamp(this.headXOffset, maxPx);
+			this.headYOffset = GroundedGaitChoreographer.softClamp(this.headYOffset, maxPx);
+			this.headZOffset = GroundedGaitChoreographer.softClamp(this.headZOffset, maxPx);
+			this.rightArmXOffset = GroundedGaitChoreographer.softClamp(this.rightArmXOffset, maxPx);
+			this.rightArmYOffset = GroundedGaitChoreographer.softClamp(this.rightArmYOffset, maxPx);
+			this.rightArmZOffset = GroundedGaitChoreographer.softClamp(this.rightArmZOffset, maxPx);
+			this.leftArmXOffset = GroundedGaitChoreographer.softClamp(this.leftArmXOffset, maxPx);
+			this.leftArmYOffset = GroundedGaitChoreographer.softClamp(this.leftArmYOffset, maxPx);
+			this.leftArmZOffset = GroundedGaitChoreographer.softClamp(this.leftArmZOffset, maxPx);
+			this.rightLegXOffset = GroundedGaitChoreographer.softClamp(this.rightLegXOffset, maxPx);
+			this.rightLegYOffset = GroundedGaitChoreographer.softClamp(this.rightLegYOffset, maxPx);
+			this.rightLegZOffset = GroundedGaitChoreographer.softClamp(this.rightLegZOffset, maxPx);
+			this.leftLegXOffset = GroundedGaitChoreographer.softClamp(this.leftLegXOffset, maxPx);
+			this.leftLegYOffset = GroundedGaitChoreographer.softClamp(this.leftLegYOffset, maxPx);
+			this.leftLegZOffset = GroundedGaitChoreographer.softClamp(this.leftLegZOffset, maxPx);
 		}
 
 		// Pose-Space Inertialization (David Bollo, GDC 2018): smooth C^2 decay of discontinuities
@@ -3727,6 +3932,22 @@ public final class HydrostatEntityState {
 
 	public void submitWallKick(float normalX, float normalZ, int kickLegSide) {
 		this.parkourSolver.submitWallKick(normalX, normalZ, kickLegSide);
+	}
+
+	public void submitParkourManeuver(
+		int modeOrdinal,
+		int flags,
+		float paramA,
+		float paramB,
+		float dirX,
+		float dirZ,
+		double anchorX,
+		double anchorY,
+		double anchorZ
+	) {
+		this.parkourSolver.submitParkourManeuver(
+			modeOrdinal, flags, paramA, paramB, dirX, dirZ, anchorX, anchorY, anchorZ
+		);
 	}
 
 	private static HumanoidArm resolveSwingArm(AvatarRenderState renderState) {
@@ -4087,7 +4308,22 @@ public final class HydrostatEntityState {
 		return Math.floor(worldY * 0.5) * 2.0 + 1.0;
 	}
 
-	private void resetHistory(Avatar avatar, AvatarRenderState renderState, double x, double y, double z, float bodyRotDeg, boolean onGround) {
+	private MuscleJoint registerJoint(float minLimit, float maxLimit) {
+		MuscleJoint joint = new MuscleJoint(minLimit, maxLimit);
+		this.allJoints[this.registeredJointCount++] = joint;
+		return joint;
+	}
+
+	private void resetHistory(
+		Avatar avatar,
+		AvatarRenderState renderState,
+		HydrostatConfig config,
+		double x,
+		double y,
+		double z,
+		float bodyRotDeg,
+		boolean onGround
+	) {
 		this.prevX = x;
 		this.prevY = y;
 		this.prevZ = z;
@@ -4097,6 +4333,8 @@ public final class HydrostatEntityState {
 		this.prevFilteredVelX = 0.0f;
 		this.prevFilteredVelY = 0.0f;
 		this.prevFilteredVelZ = 0.0f;
+		this.filteredHorizSpeed = 0.0f;
+		this.prevFilteredHorizSpeed = 0.0f;
 		this.prevBodyRotDeg = bodyRotDeg;
 		this.prevLookYawDeg = bodyRotDeg + renderState.yRot;
 		this.wasOnGround = onGround;
@@ -4183,6 +4421,9 @@ public final class HydrostatEntityState {
 		this.leftArmPoseTransZ = 0.0f;
 		this.lastTotalLegCancelRight = 0.0f;
 		this.lastTotalLegCancelLeft = 0.0f;
+		this.lastVanillaRightLegXRot = 0.0f;
+		this.lastVanillaLeftLegXRot = 0.0f;
+		this.wasParkourLegOverride = false;
 		this.lastDesiredRightLegXRot = 0.0f;
 		this.lastDesiredLeftLegXRot = 0.0f;
 		this.lastRightVanillaArmFactor = 0.0f;
@@ -4210,18 +4451,15 @@ public final class HydrostatEntityState {
 		this.toolChoreographer.reset();
 		this.hasVanillaArmCapture = false;
 		this.lastArmCaptureFrame = -1L;
-		this.rightPoseTransX.reset();
-		this.rightPoseTransY.reset();
-		this.rightPoseTransZ.reset();
-		this.leftPoseTransX.reset();
-		this.leftPoseTransY.reset();
-		this.leftPoseTransZ.reset();
-		this.actionHeadRoll.reset();
+
+		float initPoseWeight = computePoseWeight(avatar, renderState, false, onGround, 0.0f);
+		resetJointsAndPoseBaselines(renderState.isCrouching, initPoseWeight);
+
 		if (renderState.isFallFlying && !renderState.isAutoSpinAttack && !renderState.isPassenger) {
 			// Preserve active Elytra flight posture across chunk-load hitches or teleports while flying
-			this.elytraChoreographer.snapToFlight(renderState.xRot);
-			this.smoothElytraBlend = this.elytraChoreographer.smoothElytraBlend;
-			this.smoothElytraPitchDeg = this.elytraChoreographer.smoothElytraPitchDeg;
+			float walkPhase = renderState.walkAnimationPos * 0.6662f;
+			float vanillaRightLegXRot = computeVanillaLegXRot(walkPhase, renderState.walkAnimationSpeed, safeSpeedValue(renderState));
+			seedElytraFlightSnapshot(config, renderState.xRot, vanillaRightLegXRot);
 		} else {
 			this.elytraChoreographer.reset();
 			this.smoothElytraBlend = 0.0f;
@@ -4246,51 +4484,109 @@ public final class HydrostatEntityState {
 		this.hasHistory = true;
 	}
 
-	private void zeroAllJointVelocities() {
-		this.torsoPitch.zeroVelocity();
-		this.torsoRoll.zeroVelocity();
-		this.torsoYawDrag.zeroVelocity();
-		this.headYawDrag.zeroVelocity();
-		this.headPitchDrag.zeroVelocity();
-		this.armPitchInertia.zeroVelocity();
-		this.armRollInertia.zeroVelocity();
-		this.verticalSquash.zeroVelocity();
-		this.landingSquash.zeroVelocity();
-		this.landingLean.zeroVelocity();
-		this.landingArmBrace.zeroVelocity();
-		this.hipYOffset.zeroVelocity();
-		this.hipRoll.zeroVelocity();
-		this.airRightLegY.zeroVelocity();
-		this.airRightLegZ.zeroVelocity();
-		this.airRightLegXRot.zeroVelocity();
-		this.airRightLegZRot.zeroVelocity();
-		this.airLeftLegY.zeroVelocity();
-		this.airLeftLegZ.zeroVelocity();
-		this.airLeftLegXRot.zeroVelocity();
-		this.airLeftLegZRot.zeroVelocity();
-		this.rightArmProcXRot.zeroVelocity();
-		this.rightArmProcYRot.zeroVelocity();
-		this.rightArmProcZRot.zeroVelocity();
-		this.rightArmProcXOff.zeroVelocity();
-		this.rightArmProcZOff.zeroVelocity();
-		this.leftArmProcXRot.zeroVelocity();
-		this.leftArmProcYRot.zeroVelocity();
-		this.leftArmProcZRot.zeroVelocity();
-		this.leftArmProcXOff.zeroVelocity();
-		this.leftArmProcZOff.zeroVelocity();
-		this.contextTorsoXOff.zeroVelocity();
-		this.contextTorsoYOff.zeroVelocity();
-		this.contextTorsoZOff.zeroVelocity();
-		this.contextTorsoPitch.zeroVelocity();
-		this.contextTorsoRoll.zeroVelocity();
-		this.contextHeadPitch.zeroVelocity();
-		this.actionHeadRoll.zeroVelocity();
-		this.rightPoseTransX.zeroVelocity();
-		this.rightPoseTransY.zeroVelocity();
-		this.rightPoseTransZ.zeroVelocity();
-		this.leftPoseTransX.zeroVelocity();
-		this.leftPoseTransY.zeroVelocity();
-		this.leftPoseTransZ.zeroVelocity();
+	/**
+	 * Resets all registered {@link MuscleJoint}s (position and velocity), hip/pitch baselines,
+	 * and solved analytic leg IK caches so {@link #bakeDeltas(HydrostatConfig, float)} never
+	 * bakes stale pre-teleport state into {@link PoseInertializer}.
+	 */
+	void resetJointsAndPoseBaselines(boolean isCrouching, float poseWeight) {
+		for (int i = 0; i < this.registeredJointCount; i++) {
+			this.allJoints[i].reset();
+		}
+		this.currentHipStaticYPx = 0.0f;
+		this.filteredHorizSpeed = 0.0f;
+		this.prevFilteredHorizSpeed = 0.0f;
+		this.lastIsCrouching = isCrouching;
+		this.lastSprintFactor = 0.0f;
+		this.poseWeight = poseWeight;
+		this.maxAllowedForwardPitch = MAX_TORSO_PITCH;
+		this.maxAllowedBackwardPitch = -MAX_TORSO_PITCH;
+		this.solvedRightLegXOff = 0.0f;
+		this.solvedRightLegYOff = 0.0f;
+		this.solvedRightLegZOff = 0.0f;
+		this.solvedRightLegXRotDelta = 0.0f;
+		this.solvedRightLegYRotDelta = 0.0f;
+		this.solvedRightLegZRotDelta = 0.0f;
+		this.solvedLeftLegXOff = 0.0f;
+		this.solvedLeftLegYOff = 0.0f;
+		this.solvedLeftLegZOff = 0.0f;
+		this.solvedLeftLegXRotDelta = 0.0f;
+		this.solvedLeftLegYRotDelta = 0.0f;
+		this.solvedLeftLegZRotDelta = 0.0f;
+		this.elytraChoreographer.zeroVelocities();
+	}
+
+	/**
+	 * Seeds the steady-state Elytra wingsuit flight joints directly from {@link ElytraWingsuitChoreographer#snapToFlight(float)}
+	 * so chunk-generation hitches, F5 camera toggles, or mid-flight teleports keep a continuous wingsuit pose without a 1-frame plank pop.
+	 */
+	void seedElytraFlightSnapshot(HydrostatConfig config, float lookPitchDeg, float vanillaRightLegXRot) {
+		this.elytraChoreographer.snapToFlight(lookPitchDeg);
+		this.smoothElytraBlend = this.elytraChoreographer.smoothElytraBlend;
+		this.smoothElytraPitchDeg = this.elytraChoreographer.smoothElytraPitchDeg;
+
+		float g = config.globalIntensity * this.poseWeight;
+		this.torsoPitch.snapTo(this.elytraChoreographer.torsoPitchRad * g);
+		this.headPitchDrag.snapTo(this.elytraChoreographer.headPitchRad);
+
+		this.rightArmProcXRot.snapTo(this.elytraChoreographer.rightArmXRot * this.rightArmFreeBlend);
+		this.rightArmProcYRot.snapTo(this.elytraChoreographer.rightArmYRot * this.rightArmFreeBlend);
+		this.rightArmProcZRot.snapTo(this.elytraChoreographer.rightArmZRot * this.rightArmFreeBlend);
+		this.leftArmProcXRot.snapTo(this.elytraChoreographer.leftArmXRot * this.leftArmFreeBlend);
+		this.leftArmProcYRot.snapTo(this.elytraChoreographer.leftArmYRot * this.leftArmFreeBlend);
+		this.leftArmProcZRot.snapTo(this.elytraChoreographer.leftArmZRot * this.leftArmFreeBlend);
+
+		float baseLegWeight = (config.footAdaptationEnabled && config.footAdaptationIntensity > 1.0e-4f)
+			? clamp(config.footAdaptationIntensity, 0.0f, 1.0f)
+				* clamp(config.globalIntensity, 0.0f, 1.0f)
+				* this.poseWeight
+			: 0.0f;
+		float ab = baseLegWeight * this.smoothElytraBlend;
+		this.airborneLegBlend = ab;
+
+		this.airRightLegXRot.snapTo(this.elytraChoreographer.rightLegXRot);
+		this.airRightLegZRot.snapTo(this.elytraChoreographer.rightLegZRot);
+		this.airRightLegY.snapTo(this.elytraChoreographer.rightLegYOff);
+		this.airRightLegZ.snapTo(this.elytraChoreographer.rightLegZOff);
+		this.airLeftLegXRot.snapTo(this.elytraChoreographer.leftLegXRot);
+		this.airLeftLegZRot.snapTo(this.elytraChoreographer.leftLegZRot);
+		this.airLeftLegY.snapTo(this.elytraChoreographer.leftLegYOff);
+		this.airLeftLegZ.snapTo(this.elytraChoreographer.leftLegZOff);
+
+		float desiredRightLegXRot = clamp(this.airRightLegXRot.value() * ab, -MAX_TOTAL_LEG_XROT, MAX_TOTAL_LEG_XROT);
+		float desiredLeftLegXRot = clamp(this.airLeftLegXRot.value() * ab, -MAX_TOTAL_LEG_XROT, MAX_TOTAL_LEG_XROT);
+		this.lastTotalLegCancelRight = ab;
+		this.lastTotalLegCancelLeft = ab;
+		this.lastDesiredRightLegXRot = desiredRightLegXRot;
+		this.lastDesiredLeftLegXRot = desiredLeftLegXRot;
+
+		this.solvedRightLegYOff = this.airRightLegY.value() * ab;
+		this.solvedRightLegZOff = this.airRightLegZ.value() * ab;
+		this.solvedRightLegXRotDelta = desiredRightLegXRot - vanillaRightLegXRot * ab;
+		this.solvedRightLegZRotDelta = this.airRightLegZRot.value() * ab;
+
+		this.solvedLeftLegYOff = this.airLeftLegY.value() * ab;
+		this.solvedLeftLegZOff = this.airLeftLegZ.value() * ab;
+		this.solvedLeftLegXRotDelta = desiredLeftLegXRot + vanillaRightLegXRot * ab;
+		this.solvedLeftLegZRotDelta = this.airLeftLegZRot.value() * ab;
+	}
+
+	int registeredJointCount() {
+		return this.registeredJointCount;
+	}
+
+	MuscleJoint[] registeredJoints() {
+		return this.allJoints;
+	}
+
+	void resetPoseInertializer() {
+		this.poseInertializer.reset();
+	}
+
+	void zeroAllJointVelocities() {
+		for (int i = 0; i < this.registeredJointCount; i++) {
+			this.allJoints[i].zeroVelocity();
+		}
 		this.elytraChoreographer.zeroVelocities();
 	}
 

@@ -100,6 +100,10 @@ public final class PoseInertializer {
 		return this.active;
 	}
 
+	public float getRemainingSeconds() {
+		return this.active ? Math.max(0.0f, this.maxDuration - this.elapsed) : 0.0f;
+	}
+
 	/**
 	 * Advances the inertializer by {@code dt} seconds and computes all 36 output channels in-place.
 	 */
@@ -128,8 +132,10 @@ public final class PoseInertializer {
 			for (int i = 0; i < CHANNEL_COUNT; i++) {
 				float tVal = sanitize(this.target[i]);
 				this.target[i] = tVal;
-				float targetVel = hasDt ? clamp((tVal - this.prevTarget[i]) * invDt, -MAX_TRACKED_VEL, MAX_TRACKED_VEL) : 0.0f;
-				float dx0 = this.prevOut[i] - tVal;
+				boolean isRot = (i % CHANNELS_PER_PART) >= CH_XROT;
+				float deltaTarget = isRot ? wrapRadians(tVal - this.prevTarget[i]) : (tVal - this.prevTarget[i]);
+				float targetVel = hasDt ? clamp(deltaTarget * invDt, -MAX_TRACKED_VEL, MAX_TRACKED_VEL) : 0.0f;
+				float dx0 = isRot ? wrapRadians(this.prevOut[i] - tVal) : (this.prevOut[i] - tVal);
 				float dv0 = clamp(this.prevOutVel[i] - targetVel, -MAX_TRACKED_VEL, MAX_TRACKED_VEL);
 				this.offsetX0[i] = dx0;
 				this.offsetV0[i] = dv0;
@@ -154,7 +160,9 @@ public final class PoseInertializer {
 				: tVal;
 			this.out[i] = nextOut;
 			if (hasDt) {
-				this.prevOutVel[i] = clamp((nextOut - this.prevOut[i]) * invDt, -MAX_TRACKED_VEL, MAX_TRACKED_VEL);
+				boolean isRot = (i % CHANNELS_PER_PART) >= CH_XROT;
+				float deltaOut = isRot ? wrapRadians(nextOut - this.prevOut[i]) : (nextOut - this.prevOut[i]);
+				this.prevOutVel[i] = clamp(deltaOut * invDt, -MAX_TRACKED_VEL, MAX_TRACKED_VEL);
 			}
 			this.prevOut[i] = nextOut;
 			this.prevTarget[i] = tVal;
@@ -216,6 +224,23 @@ public final class PoseInertializer {
 		float w3 = w * w * w;
 		float q = v0 * effectiveDuration;
 		return (w3 * (q - 5.0f * (4.0f * x0 + q) * u)) / effectiveDuration;
+	}
+
+	/**
+	 * Wraps an angle in radians to the shortest-arc interval {@code [-PI, +PI]}.
+	 */
+	public static float wrapRadians(float rad) {
+		if (!Float.isFinite(rad)) {
+			return 0.0f;
+		}
+		float twoPi = (float) (Math.PI * 2.0);
+		float wrapped = rad % twoPi;
+		if (wrapped > (float) Math.PI) {
+			wrapped -= twoPi;
+		} else if (wrapped < -(float) Math.PI) {
+			wrapped += twoPi;
+		}
+		return wrapped;
 	}
 
 	private static float sanitize(float v) {

@@ -112,7 +112,12 @@ public final class ClimbPoseHelper {
 		float vz = -(fwdPx + handArc * 1.4f);
 		float yzLen = Math.max(2.0f, Mth.sqrt(vy * vy + vz * vz));
 
-		out.xRot = clamp((float) Math.atan2(vz, vy), -2.45f, 0.95f);
+		float rawPitch = (float) Math.atan2(vz, vy);
+		if (upPx > 1.5f && rawPitch > 1.25f) {
+			rawPitch -= Mth.TWO_PI;
+		}
+		float minPitch = upPx > 1.5f ? -3.65f : -2.45f;
+		out.xRot = clamp(rawPitch, minPitch, 0.95f);
 		out.zRot = clamp((float) Math.atan2(-vx, yzLen) + sideSign * (0.08f + handArc * 0.20f), -1.35f, 1.35f);
 		out.zOffPx = clamp(-fwdPx * 0.18f, -2.2f, 0.8f);
 	}

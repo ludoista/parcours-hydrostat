@@ -60,6 +60,21 @@ public final class HydrostatProvider {
 		@Override
 		public void submitWallKick(int entityId, float normalX, float normalZ, int kickLegSide) {
 		}
+
+		@Override
+		public void submitParkourManeuver(
+			int entityId,
+			int modeOrdinal,
+			int flags,
+			float paramA,
+			float paramB,
+			float dirX,
+			float dirZ,
+			double anchorX,
+			double anchorY,
+			double anchorZ
+		) {
+		}
 	};
 
 	private static final AtomicReference<HydrostatApi> INSTANCE = new AtomicReference<>(NO_OP);

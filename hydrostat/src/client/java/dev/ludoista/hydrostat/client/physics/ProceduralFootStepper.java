@@ -38,6 +38,9 @@ public final class ProceduralFootStepper {
 	private static final float MAX_SPRINT_TETHER_DIST = 1.08f;
 	private static final float MAX_LATERAL_TETHER_DIST = 0.68f;
 	private static final float MAX_STRAFE_LATERAL_TETHER_DIST = 0.62f;
+	private static final float DEG_TO_RAD = Mth.PI / 180.0f;
+	private static final float STEER_COMMIT_PROGRESS = 0.72f;
+	private static final float MAX_PREDICTED_TURN_RAD = 0.78f;
 
 	private final FootGroundProbe groundProbe;
 	private final BlockPos.MutableBlockPos edgePos = new BlockPos.MutableBlockPos();
@@ -102,6 +105,23 @@ public final class ProceduralFootStepper {
 	private float prevMoveDirX;
 	private float prevMoveDirZ;
 	private boolean hasPrevMoveDir;
+	private float prevBodyYawDeg;
+	private boolean hasPrevBodyYaw;
+	private float smoothTurnRateRad;
+
+	// Zero-allocation scratch outputs for analytic arc landing prediction
+	private double arcOutCenterX;
+	private double arcOutCenterZ;
+	private double arcOutRestX;
+	private double arcOutRestZ;
+	private float arcOutLaneX;
+	private float arcOutLaneZ;
+	private float arcOutLeadX;
+	private float arcOutLeadZ;
+
+	// Package-private flat-ground test seam (zero allocation, zero virtual dispatch)
+	private boolean flatTestFloorActive;
+	private double flatTestFloorY;
 
 	// Lightweight temporary combat stance widening bias for heavy grounded attacks while stationary/slow
 	private float combatBraceTimer;
@@ -114,6 +134,36 @@ public final class ProceduralFootStepper {
 
 	public ProceduralFootStepper(FootGroundProbe groundProbe) {
 		this.groundProbe = groundProbe;
+	}
+
+	void enableFlatGroundForTesting(double floorY) {
+		this.flatTestFloorActive = true;
+		this.flatTestFloorY = floorY;
+	}
+
+	double rightTargetX() {
+		return this.rightTargetX;
+	}
+
+	double rightTargetZ() {
+		return this.rightTargetZ;
+	}
+
+	double leftTargetX() {
+		return this.leftTargetX;
+	}
+
+	double leftTargetZ() {
+		return this.leftTargetZ;
+	}
+
+	private double sampleGroundY(Level level, double x, double refY, double z, double maxUp, double maxDown) {
+		if (this.flatTestFloorActive) {
+			return (this.flatTestFloorY <= refY + maxUp && this.flatTestFloorY >= refY - maxDown)
+				? this.flatTestFloorY
+				: Double.NaN;
+		}
+		return this.groundProbe.sampleGroundY(level, x, refY, z, maxUp, maxDown);
 	}
 
 	public void reset(
@@ -134,13 +184,13 @@ public final class ProceduralFootStepper {
 		double lx = entityX - rightX * STANCE_HALF_WIDTH - forwardX * IDLE_STAGGER_FWD;
 		double lz = entityZ - rightZ * STANCE_HALF_WIDTH - forwardZ * IDLE_STAGGER_FWD;
 
-		double ry = this.groundProbe.sampleGroundY(level, rx, entityY, rz, MAX_STEP_UP, MAX_STEP_DOWN);
+		double ry = sampleGroundY(level, rx, entityY, rz, MAX_STEP_UP, MAX_STEP_DOWN);
 		if (Double.isNaN(ry) && findNearestSolidBlockLip(level, rx, entityY, rz, 0.42)) {
 			rx = this.foundEdgeX;
 			ry = this.foundEdgeY;
 			rz = this.foundEdgeZ;
 		}
-		double ly = this.groundProbe.sampleGroundY(level, lx, entityY, lz, MAX_STEP_UP, MAX_STEP_DOWN);
+		double ly = sampleGroundY(level, lx, entityY, lz, MAX_STEP_UP, MAX_STEP_DOWN);
 		if (Double.isNaN(ly) && findNearestSolidBlockLip(level, lx, entityY, lz, 0.42)) {
 			lx = this.foundEdgeX;
 			ly = this.foundEdgeY;
@@ -181,6 +231,9 @@ public final class ProceduralFootStepper {
 		this.strafeRightInFront = true;
 		this.idleStillTime = 0.0f;
 		this.hasPrevMoveDir = false;
+		this.prevBodyYawDeg = bodyRotDeg;
+		this.hasPrevBodyYaw = true;
+		this.smoothTurnRateRad = 0.0f;
 		this.combatBraceTimer = 0.0f;
 		this.combatBraceStrength = 0.0f;
 		this.initialized = true;
@@ -198,6 +251,8 @@ public final class ProceduralFootStepper {
 		this.isOnEdgeLip = false;
 		this.idleStillTime = 0.0f;
 		this.hasPrevMoveDir = false;
+		this.hasPrevBodyYaw = false;
+		this.smoothTurnRateRad = 0.0f;
 		this.combatBraceTimer = 0.0f;
 		this.combatBraceStrength = 0.0f;
 	}
@@ -253,13 +308,13 @@ public final class ProceduralFootStepper {
 		double lx = entityX - rightX * halfWidth + dirX * lAlong;
 		double lz = entityZ - rightZ * halfWidth + dirZ * lAlong;
 
-		double ry = this.groundProbe.sampleGroundY(level, rx, entityY, rz, MAX_STEP_UP, MAX_STEP_DOWN);
+		double ry = sampleGroundY(level, rx, entityY, rz, MAX_STEP_UP, MAX_STEP_DOWN);
 		if (Double.isNaN(ry) && findNearestSolidBlockLip(level, rx, entityY, rz, 0.50)) {
 			rx = this.foundEdgeX;
 			ry = this.foundEdgeY;
 			rz = this.foundEdgeZ;
 		}
-		double ly = this.groundProbe.sampleGroundY(level, lx, entityY, lz, MAX_STEP_UP, MAX_STEP_DOWN);
+		double ly = sampleGroundY(level, lx, entityY, lz, MAX_STEP_UP, MAX_STEP_DOWN);
 		if (Double.isNaN(ly) && findNearestSolidBlockLip(level, lx, entityY, lz, 0.50)) {
 			lx = this.foundEdgeX;
 			ly = this.foundEdgeY;
@@ -299,6 +354,9 @@ public final class ProceduralFootStepper {
 		this.lastPlantImpact = 0.0f;
 		this.stairSlopeBlend = 0.0f;
 		this.strafeLaneLocked = false;
+		this.prevBodyYawDeg = bodyRotDeg;
+		this.hasPrevBodyYaw = true;
+		this.smoothTurnRateRad = 0.0f;
 		this.initialized = true;
 	}
 
@@ -312,7 +370,7 @@ public final class ProceduralFootStepper {
 		float velY,
 		float velZ,
 		float horizSpeed,
-		float localAccFwd,
+		float tangentialAcc,
 		boolean onGround,
 		boolean justLanded,
 		boolean leadRightOnLand,
@@ -335,7 +393,7 @@ public final class ProceduralFootStepper {
 
 		dt = HydrostatMath.sanitizeDt(dt, MuscleJoint.MAX_DT);
 
-		if (level == null) {
+		if (level == null && !this.flatTestFloorActive) {
 			this.initialized = false;
 			return;
 		}
@@ -383,7 +441,7 @@ public final class ProceduralFootStepper {
 		double edgeLipX = entityX;
 		double edgeLipY = entityY;
 		double edgeLipZ = entityZ;
-		boolean centerHasGround = !Double.isNaN(this.groundProbe.sampleGroundY(level, entityX, entityY, entityZ, 0.35, 0.45));
+		boolean centerHasGround = !Double.isNaN(sampleGroundY(level, entityX, entityY, entityZ, 0.35, 0.45));
 		if (!centerHasGround && findNearestSolidBlockLip(level, entityX, entityY, entityZ, 0.58)) {
 			hasSneakEdgeLip = true;
 			edgeLipX = this.foundEdgeX;
@@ -405,16 +463,22 @@ public final class ProceduralFootStepper {
 
 		float safeSprintBlend = isCrouching ? 0.0f : clamp(sprintBlend, 0.0f, 1.0f);
 		boolean isMoving = horizSpeed > 0.34f;
-		boolean isBraking = localAccFwd < -3.2f && horizSpeed > 0.45f;
+		float predictedEndSpeed = horizSpeed + Math.min(0.0f, tangentialAcc) * 0.16f;
+		// True stopping brake: decelerating hard toward a halt (never triggers when shedding 7.3 -> 5.6 b/s in a sprint turn!)
+		boolean isStoppingBrake = tangentialAcc < -3.8f && horizSpeed > 0.45f && predictedEndSpeed < 2.35f;
 		float moveDirX = isMoving ? (velX / horizSpeed) : forwardX;
 		float moveDirZ = isMoving ? (velZ / horizSpeed) : forwardZ;
-		float fwdAlign = Math.abs(moveDirX * forwardX + moveDirZ * forwardZ);
+		float fwdSigned = moveDirX * forwardX + moveDirZ * forwardZ;
+		float fwdAlign = Math.abs(fwdSigned);
 
 		// Detect sharp direction cuts (- -> + or + -> -) and launch bursts (0 -> +) on the very first frame
 		boolean isDirectionCut = false;
+		boolean hadPrevMoveDir = this.hasPrevMoveDir;
+		float prevMdx = this.prevMoveDirX;
+		float prevMdz = this.prevMoveDirZ;
 		if (isMoving) {
-			if (this.hasPrevMoveDir) {
-				float dirDot = moveDirX * this.prevMoveDirX + moveDirZ * this.prevMoveDirZ;
+			if (hadPrevMoveDir) {
+				float dirDot = moveDirX * prevMdx + moveDirZ * prevMdz;
 				isDirectionCut = dirDot < 0.20f;
 			}
 			this.prevMoveDirX = moveDirX;
@@ -423,7 +487,32 @@ public final class ProceduralFootStepper {
 		} else {
 			this.hasPrevMoveDir = false;
 		}
-		boolean isAccelBurst = isMoving && (isDirectionCut || (localAccFwd > 3.2f && horizSpeed > 0.38f));
+
+		// Estimate smooth horizontal trajectory angular rate (rad/s) for curved arc landing prediction
+		float bodyYawRateRad = 0.0f;
+		if (this.hasPrevBodyYaw && dt > 1.0e-5f) {
+			bodyYawRateRad = clamp(Mth.wrapDegrees(bodyRotDeg - this.prevBodyYawDeg) / dt, -540.0f, 540.0f) * DEG_TO_RAD;
+		}
+		this.prevBodyYawDeg = bodyRotDeg;
+		this.hasPrevBodyYaw = true;
+
+		if (isMoving && !isDirectionCut) {
+			float velTurnRateRad = bodyYawRateRad;
+			if (hadPrevMoveDir && dt > 1.0e-5f) {
+				// Cross product in MC yaw convention: prev_x * cur_z - prev_z * cur_x = +sin(deltaYaw)
+				float cross = clamp(prevMdx * moveDirZ - prevMdz * moveDirX, -1.0f, 1.0f);
+				float dot = clamp(prevMdx * moveDirX + prevMdz * moveDirZ, -1.0f, 1.0f);
+				float instVelRate = clamp((float) Math.atan2(cross, dot) / dt, -10.0f, 10.0f);
+				velTurnRateRad = Math.abs(instVelRate) > 0.01f
+					? (instVelRate * bodyYawRateRad >= 0.0f ? (0.50f * instVelRate + 0.50f * bodyYawRateRad) : instVelRate)
+					: bodyYawRateRad * 0.85f;
+			}
+			this.smoothTurnRateRad += (clamp(velTurnRateRad, -7.5f, 7.5f) - this.smoothTurnRateRad) * clamp(dt * 20.0f, 0.0f, 1.0f);
+		} else {
+			this.smoothTurnRateRad = 0.0f;
+		}
+
+		boolean isAccelBurst = isMoving && (isDirectionCut || (tangentialAcc > 3.2f && horizSpeed > 0.38f));
 
 		if (!isMoving && !this.rightSwinging && !this.leftSwinging) {
 			this.idleStillTime = Math.min(3.0f, this.idleStillTime + dt);
@@ -536,7 +625,7 @@ public final class ProceduralFootStepper {
 		double restLZ = baseCenterZ - laneAxisZ * laneHalfWidth + forwardZ * (crouchFwdShift - idleOffset);
 
 		// Keep rest anchors on solid ground near edges so neither foot floats over void or drags endlessly
-		if (Double.isNaN(this.groundProbe.sampleGroundY(level, restRX, entityY, restRZ, MAX_STEP_UP, MAX_STEP_DOWN))) {
+		if (Double.isNaN(sampleGroundY(level, restRX, entityY, restRZ, MAX_STEP_UP, MAX_STEP_DOWN))) {
 			if (findNearestSolidBlockLip(level, restRX, entityY, restRZ, 0.55)) {
 				restRX = this.foundEdgeX;
 				restRZ = this.foundEdgeZ;
@@ -548,7 +637,7 @@ public final class ProceduralFootStepper {
 				restRZ = entityZ;
 			}
 		}
-		if (Double.isNaN(this.groundProbe.sampleGroundY(level, restLX, entityY, restLZ, MAX_STEP_UP, MAX_STEP_DOWN))) {
+		if (Double.isNaN(sampleGroundY(level, restLX, entityY, restLZ, MAX_STEP_UP, MAX_STEP_DOWN))) {
 			if (findNearestSolidBlockLip(level, restLX, entityY, restLZ, 0.55)) {
 				restLX = this.foundEdgeX;
 				restLZ = this.foundEdgeZ;
@@ -563,32 +652,42 @@ public final class ProceduralFootStepper {
 
 		// Directional stride scaling: fluid crossover steps sideways (strafe) and full reach on diagonals!
 		float dirStrideScale = isStrafing ? 0.78f : Mth.lerp(fwdAlign, 0.85f, 1.0f);
-		float strideAhead = computeStrideAhead(horizSpeed, safeSprintBlend, isCrouching, isBraking) * dirStrideScale;
+		float strideAhead = computeStrideAhead(horizSpeed, safeSprintBlend, isCrouching, isStoppingBrake) * dirStrideScale;
 		float activeTetherDist = Mth.lerp(safeSprintBlend, MAX_WALK_TETHER_DIST, MAX_SPRINT_TETHER_DIST) * (isStrafing ? 0.86f : 1.0f);
 		float activeLateralTether = isStrafing ? MAX_STRAFE_LATERAL_TETHER_DIST : MAX_LATERAL_TETHER_DIST;
 
 		// Always finish active swings cleanly (NEVER reset mid-swing!),
-		// pulling oversized swing targets back within high-traction braking reach if the player stops or cuts direction.
+		// steering targets smoothly into turns while airborne (t < 0.72) and clamping braking reach cleanly.
 		if (this.rightSwinging) {
-			clampActiveRightTargetForBraking(level, entityX, entityY, entityZ, restRX, restRZ, laneAxisX, laneAxisZ, velX, velZ, horizSpeed, activeTetherDist, isStrafing, dt);
+			clampActiveRightTargetForBraking(
+				level, baseCenterX, entityY, baseCenterZ, forwardX, forwardZ,
+				laneAxisX, laneAxisZ, laneHalfWidth, crouchFwdShift + idleOffset,
+				velX, velZ, moveDirX, moveDirZ, horizSpeed, tangentialAcc, strideAhead,
+				activeTetherDist, isMoving, isStrafing, hasSneakEdgeLip, isStoppingBrake, dt
+			);
 			advanceRightSwing(horizSpeed, safeSprintBlend, gaitSnappiness, forwardX, forwardZ, rightX, rightZ, isStrafing, extraLiftBlocks, dt);
 		} else {
 			clampTetherAndHeightRight(level, entityY, restRX, restRZ, laneAxisX, laneAxisZ, activeTetherDist, activeLateralTether, hasSneakEdgeLip, edgeLipX, edgeLipY, edgeLipZ);
 		}
 
 		if (this.leftSwinging) {
-			clampActiveLeftTargetForBraking(level, entityX, entityY, entityZ, restLX, restLZ, laneAxisX, laneAxisZ, velX, velZ, horizSpeed, activeTetherDist, isStrafing, dt);
+			clampActiveLeftTargetForBraking(
+				level, baseCenterX, entityY, baseCenterZ, forwardX, forwardZ,
+				laneAxisX, laneAxisZ, laneHalfWidth, crouchFwdShift - idleOffset,
+				velX, velZ, moveDirX, moveDirZ, horizSpeed, tangentialAcc, strideAhead,
+				activeTetherDist, isMoving, isStrafing, hasSneakEdgeLip, isStoppingBrake, dt
+			);
 			advanceLeftSwing(horizSpeed, safeSprintBlend, gaitSnappiness, forwardX, forwardZ, rightX, rightZ, isStrafing, extraLiftBlocks, dt);
 		} else {
 			clampTetherAndHeightLeft(level, entityY, restLX, restLZ, laneAxisX, laneAxisZ, activeTetherDist, activeLateralTether, hasSneakEdgeLip, edgeLipX, edgeLipY, edgeLipZ);
 		}
 
-		// Strictly prevent swing overlap during strafing, diagonal movement, and walking/small movements
-		// so one foot always finishes planting cleanly before the other lifts (only straight sprint uses flight overlap).
-		boolean allowOverlap = safeSprintBlend > 0.35f && !isStrafing && fwdAlign >= 0.85f;
+		// Strictly prevent swing overlap during strafing, backward movement, and walking/small movements;
+		// preserve sprint overlap during forward curved sprints (up to ~49 deg body-yaw lag) and block 0ms double-stepping.
+		boolean allowOverlap = safeSprintBlend > 0.35f && !isStrafing && fwdSigned >= 0.65f;
 		float overlapGate = allowOverlap ? Mth.lerp(safeSprintBlend, 0.92f, 0.78f) : 1.0f;
-		boolean canStartRight = !this.rightSwinging && (!this.leftSwinging || this.leftSwingProgress >= overlapGate);
-		boolean canStartLeft = !this.leftSwinging && (!this.rightSwinging || this.rightSwingProgress >= overlapGate);
+		boolean canStartRight = !this.rightSwinging && !this.rightJustPlanted && (!this.leftSwinging || this.leftSwingProgress >= overlapGate);
+		boolean canStartLeft = !this.leftSwinging && !this.leftJustPlanted && (!this.rightSwinging || this.rightSwingProgress >= overlapGate);
 
 		double dRX = this.rightWorldX - restRX;
 		double dRZ = this.rightWorldZ - restRZ;
@@ -659,23 +758,23 @@ public final class ProceduralFootStepper {
 			float urgencyR = -alongR + errR * 0.65f;
 			float urgencyL = -alongL + errL * 0.65f;
 			if (urgencyR > urgencyL + 0.02f) {
-				beginRightSwing(level, entityX, entityY, entityZ, restRX, restRZ, bodyRotDeg, laneAxisX, laneAxisZ, velX, velY, velZ, moveDirX, moveDirZ, horizSpeed, safeSprintBlend, strideAhead, isCrouching, isStrafing, hasSneakEdgeLip, edgeLipX, edgeLipY, edgeLipZ, extraLiftBlocks, isBraking);
+				beginRightSwing(level, baseCenterX, entityY, baseCenterZ, restRX, restRZ, bodyRotDeg, forwardX, forwardZ, laneAxisX, laneAxisZ, laneHalfWidth, crouchFwdShift + idleOffset, velX, velY, velZ, moveDirX, moveDirZ, horizSpeed, tangentialAcc, safeSprintBlend, strideAhead, isCrouching, isStrafing, hasSneakEdgeLip, edgeLipX, edgeLipY, edgeLipZ, extraLiftBlocks, isStoppingBrake);
 				this.nextTurnRight = false;
 			} else if (urgencyL > urgencyR + 0.02f) {
-				beginLeftSwing(level, entityX, entityY, entityZ, restLX, restLZ, bodyRotDeg, laneAxisX, laneAxisZ, velX, velY, velZ, moveDirX, moveDirZ, horizSpeed, safeSprintBlend, strideAhead, isCrouching, isStrafing, hasSneakEdgeLip, edgeLipX, edgeLipY, edgeLipZ, extraLiftBlocks, isBraking);
+				beginLeftSwing(level, baseCenterX, entityY, baseCenterZ, restLX, restLZ, bodyRotDeg, forwardX, forwardZ, laneAxisX, laneAxisZ, laneHalfWidth, crouchFwdShift - idleOffset, velX, velY, velZ, moveDirX, moveDirZ, horizSpeed, tangentialAcc, safeSprintBlend, strideAhead, isCrouching, isStrafing, hasSneakEdgeLip, edgeLipX, edgeLipY, edgeLipZ, extraLiftBlocks, isStoppingBrake);
 				this.nextTurnRight = true;
 			} else if (this.nextTurnRight) {
-				beginRightSwing(level, entityX, entityY, entityZ, restRX, restRZ, bodyRotDeg, laneAxisX, laneAxisZ, velX, velY, velZ, moveDirX, moveDirZ, horizSpeed, safeSprintBlend, strideAhead, isCrouching, isStrafing, hasSneakEdgeLip, edgeLipX, edgeLipY, edgeLipZ, extraLiftBlocks, isBraking);
+				beginRightSwing(level, baseCenterX, entityY, baseCenterZ, restRX, restRZ, bodyRotDeg, forwardX, forwardZ, laneAxisX, laneAxisZ, laneHalfWidth, crouchFwdShift + idleOffset, velX, velY, velZ, moveDirX, moveDirZ, horizSpeed, tangentialAcc, safeSprintBlend, strideAhead, isCrouching, isStrafing, hasSneakEdgeLip, edgeLipX, edgeLipY, edgeLipZ, extraLiftBlocks, isStoppingBrake);
 				this.nextTurnRight = false;
 			} else {
-				beginLeftSwing(level, entityX, entityY, entityZ, restLX, restLZ, bodyRotDeg, laneAxisX, laneAxisZ, velX, velY, velZ, moveDirX, moveDirZ, horizSpeed, safeSprintBlend, strideAhead, isCrouching, isStrafing, hasSneakEdgeLip, edgeLipX, edgeLipY, edgeLipZ, extraLiftBlocks, isBraking);
+				beginLeftSwing(level, baseCenterX, entityY, baseCenterZ, restLX, restLZ, bodyRotDeg, forwardX, forwardZ, laneAxisX, laneAxisZ, laneHalfWidth, crouchFwdShift - idleOffset, velX, velY, velZ, moveDirX, moveDirZ, horizSpeed, tangentialAcc, safeSprintBlend, strideAhead, isCrouching, isStrafing, hasSneakEdgeLip, edgeLipX, edgeLipY, edgeLipZ, extraLiftBlocks, isStoppingBrake);
 				this.nextTurnRight = true;
 			}
 		} else if (wantRight && canStartRight) {
-			beginRightSwing(level, entityX, entityY, entityZ, restRX, restRZ, bodyRotDeg, laneAxisX, laneAxisZ, velX, velY, velZ, moveDirX, moveDirZ, horizSpeed, safeSprintBlend, strideAhead, isCrouching, isStrafing, hasSneakEdgeLip, edgeLipX, edgeLipY, edgeLipZ, extraLiftBlocks, isBraking);
+			beginRightSwing(level, baseCenterX, entityY, baseCenterZ, restRX, restRZ, bodyRotDeg, forwardX, forwardZ, laneAxisX, laneAxisZ, laneHalfWidth, crouchFwdShift + idleOffset, velX, velY, velZ, moveDirX, moveDirZ, horizSpeed, tangentialAcc, safeSprintBlend, strideAhead, isCrouching, isStrafing, hasSneakEdgeLip, edgeLipX, edgeLipY, edgeLipZ, extraLiftBlocks, isStoppingBrake);
 			this.nextTurnRight = false;
 		} else if (wantLeft && canStartLeft) {
-			beginLeftSwing(level, entityX, entityY, entityZ, restLX, restLZ, bodyRotDeg, laneAxisX, laneAxisZ, velX, velY, velZ, moveDirX, moveDirZ, horizSpeed, safeSprintBlend, strideAhead, isCrouching, isStrafing, hasSneakEdgeLip, edgeLipX, edgeLipY, edgeLipZ, extraLiftBlocks, isBraking);
+			beginLeftSwing(level, baseCenterX, entityY, baseCenterZ, restLX, restLZ, bodyRotDeg, forwardX, forwardZ, laneAxisX, laneAxisZ, laneHalfWidth, crouchFwdShift - idleOffset, velX, velY, velZ, moveDirX, moveDirZ, horizSpeed, tangentialAcc, safeSprintBlend, strideAhead, isCrouching, isStrafing, hasSneakEdgeLip, edgeLipX, edgeLipY, edgeLipZ, extraLiftBlocks, isStoppingBrake);
 			this.nextTurnRight = true;
 		}
 
@@ -696,6 +795,9 @@ public final class ProceduralFootStepper {
 	 * within {@code maxRadius} of {@code (originX, originZ)}. Zero discrete jumps, zero heap allocations.
 	 */
 	private boolean findNearestSolidBlockLip(Level level, double originX, double entityY, double originZ, double maxRadius) {
+		if (this.flatTestFloorActive || level == null) {
+			return false;
+		}
 		if (!this.groundProbe.findNearestSolidBlockLip(level, originX, entityY, originZ, maxRadius, MAX_STEP_UP, MAX_STEP_DOWN)) {
 			return false;
 		}
@@ -759,22 +861,105 @@ public final class ProceduralFootStepper {
 		return yawDiffDeg > 18.0f || (!overLedge && vertErr > 0.65f);
 	}
 
+	/**
+	 * Zero-allocation analytic 2D arc predictor for curved locomotion.
+	 * Reduces identically to straight-line extrapolation when {@code |theta| < 1e-3} or {@code allowCurve == false}.
+	 */
+	private void evaluateArcTarget(
+		double baseCenterX,
+		double baseCenterZ,
+		float forwardX,
+		float forwardZ,
+		float laneAxisX,
+		float laneAxisZ,
+		float laneHalfWidth,
+		float fwdShift,
+		float velX,
+		float velZ,
+		float moveDirX,
+		float moveDirZ,
+		float horizSpeed,
+		float tangentialAcc,
+		float strideAhead,
+		float remDuration,
+		float baseVelScale,
+		boolean isRight,
+		boolean isStoppingBrake,
+		boolean allowCurve
+	) {
+		float velScale;
+		if (isStoppingBrake) {
+			velScale = 0.32f;
+		} else if (horizSpeed > 0.50f && tangentialAcc < 0.0f) {
+			// Exact Newtonian constant-deceleration displacement: v*T + 0.5*a*T^2 = v*T*(1 + a*T/(2*v))
+			velScale = clamp(baseVelScale + (tangentialAcc * remDuration) / (2.0f * horizSpeed), 0.32f, baseVelScale);
+		} else {
+			velScale = baseVelScale;
+		}
+
+		float effT = remDuration * velScale;
+		float theta = allowCurve
+			? clamp(this.smoothTurnRateRad * effT, -MAX_PREDICTED_TURN_RAD, MAX_PREDICTED_TURN_RAD)
+			: 0.0f;
+
+		float arcC;
+		float arcS;
+		float cosTh;
+		float sinTh;
+		if (Math.abs(theta) < 1.0e-3f) {
+			arcC = 1.0f;
+			arcS = 0.0f;
+			cosTh = 1.0f;
+			sinTh = 0.0f;
+		} else {
+			sinTh = Mth.sin(theta);
+			cosTh = Mth.cos(theta);
+			arcC = sinTh / theta;
+			arcS = (1.0f - cosTh) / theta;
+		}
+
+		// Minecraft yaw rotation R(+theta)(ux, uz) = (ux*cos - uz*sin, uz*cos + ux*sin)
+		double futCenterX = baseCenterX + effT * (velX * arcC - velZ * arcS);
+		double futCenterZ = baseCenterZ + effT * (velZ * arcC + velX * arcS);
+		float futLaneX = laneAxisX * cosTh - laneAxisZ * sinTh;
+		float futLaneZ = laneAxisZ * cosTh + laneAxisX * sinTh;
+		float futFwdX = forwardX * cosTh - forwardZ * sinTh;
+		float futFwdZ = forwardZ * cosTh + forwardX * sinTh;
+		float futMoveX = moveDirX * cosTh - moveDirZ * sinTh;
+		float futMoveZ = moveDirZ * cosTh + moveDirX * sinTh;
+
+		float sideSign = isRight ? 1.0f : -1.0f;
+		this.arcOutCenterX = futCenterX;
+		this.arcOutCenterZ = futCenterZ;
+		this.arcOutLaneX = futLaneX;
+		this.arcOutLaneZ = futLaneZ;
+		this.arcOutRestX = futCenterX + futLaneX * (laneHalfWidth * sideSign) + futFwdX * fwdShift;
+		this.arcOutRestZ = futCenterZ + futLaneZ * (laneHalfWidth * sideSign) + futFwdZ * fwdShift;
+		this.arcOutLeadX = futMoveX * strideAhead;
+		this.arcOutLeadZ = futMoveZ * strideAhead;
+	}
+
 	private void beginRightSwing(
 		Level level,
-		double entityX,
+		double baseCenterX,
 		double entityY,
-		double entityZ,
+		double baseCenterZ,
 		double restRX,
 		double restRZ,
 		float bodyRotDeg,
+		float forwardX,
+		float forwardZ,
 		float laneAxisX,
 		float laneAxisZ,
+		float laneHalfWidth,
+		float fwdShift,
 		float velX,
 		float velY,
 		float velZ,
 		float moveDirX,
 		float moveDirZ,
 		float horizSpeed,
+		float tangentialAcc,
 		float sprintBlend,
 		float strideAhead,
 		boolean isCrouching,
@@ -784,24 +969,30 @@ public final class ProceduralFootStepper {
 		double edgeLipY,
 		double edgeLipZ,
 		float extraLiftBlocks,
-		boolean isBraking
+		boolean isStoppingBrake
 	) {
 		this.rightStartX = this.rightWorldX;
 		this.rightStartY = this.rightWorldY;
 		this.rightStartZ = this.rightWorldZ;
 		this.rightSwingDuration = computeSwingDuration(horizSpeed, strideAhead, isCrouching, extraLiftBlocks);
 
-		float velScale = isBraking ? 0.32f : 0.96f;
-		double futureRestX = restRX + velX * this.rightSwingDuration * velScale;
-		double futureRestZ = restRZ + velZ * this.rightSwingDuration * velScale;
+		boolean allowCurve = !isStrafing && !hasSneakEdgeLip && !isStoppingBrake;
+		evaluateArcTarget(
+			baseCenterX, baseCenterZ, forwardX, forwardZ, laneAxisX, laneAxisZ, laneHalfWidth, fwdShift,
+			velX, velZ, moveDirX, moveDirZ, horizSpeed, tangentialAcc, strideAhead,
+			this.rightSwingDuration, 0.96f, true, isStoppingBrake, allowCurve
+		);
 		double predictedY = entityY + clamp(velY * this.rightSwingDuration * 0.90f, -1.45f, 1.85f);
 		double dynStepUp = (velY > 0.30f || this.stairSlopeBlend > 0.15f) ? Mth.lerp(sprintBlend, 1.15f, 1.85f) : MAX_STEP_UP;
 		double dynStepDown = (velY < -0.30f || this.stairSlopeBlend < -0.15f) ? Mth.lerp(sprintBlend, 1.25f, 1.95f) : MAX_STEP_DOWN;
-		float leadX = moveDirX * strideAhead;
-		float leadZ = moveDirZ * strideAhead;
 
 		boolean wasOverLedge = this.rightOverLedge;
-		selectSmartLandingTarget(level, entityX, entityY, predictedY, entityZ, futureRestX, futureRestZ, restRX, restRZ, laneAxisX, laneAxisZ, leadX, leadZ, dynStepUp, dynStepDown, isCrouching, isStrafing, hasSneakEdgeLip, edgeLipX, edgeLipY, edgeLipZ, true);
+		selectSmartLandingTarget(
+			level, this.arcOutCenterX, entityY, predictedY, this.arcOutCenterZ,
+			this.arcOutRestX, this.arcOutRestZ, restRX, restRZ,
+			this.arcOutLaneX, this.arcOutLaneZ, this.arcOutLeadX, this.arcOutLeadZ,
+			dynStepUp, dynStepDown, isCrouching, isStrafing, hasSneakEdgeLip, edgeLipX, edgeLipY, edgeLipZ, true
+		);
 
 		// Anti-anxious-leg guard: never lift a foot just to slam it back down on the exact same spot
 		// (or repeatedly fail to find solid ground when perched on the extreme corner tip of a block).
@@ -824,20 +1015,25 @@ public final class ProceduralFootStepper {
 
 	private void beginLeftSwing(
 		Level level,
-		double entityX,
+		double baseCenterX,
 		double entityY,
-		double entityZ,
+		double baseCenterZ,
 		double restLX,
 		double restLZ,
 		float bodyRotDeg,
+		float forwardX,
+		float forwardZ,
 		float laneAxisX,
 		float laneAxisZ,
+		float laneHalfWidth,
+		float fwdShift,
 		float velX,
 		float velY,
 		float velZ,
 		float moveDirX,
 		float moveDirZ,
 		float horizSpeed,
+		float tangentialAcc,
 		float sprintBlend,
 		float strideAhead,
 		boolean isCrouching,
@@ -847,24 +1043,30 @@ public final class ProceduralFootStepper {
 		double edgeLipY,
 		double edgeLipZ,
 		float extraLiftBlocks,
-		boolean isBraking
+		boolean isStoppingBrake
 	) {
 		this.leftStartX = this.leftWorldX;
 		this.leftStartY = this.leftWorldY;
 		this.leftStartZ = this.leftWorldZ;
 		this.leftSwingDuration = computeSwingDuration(horizSpeed, strideAhead, isCrouching, extraLiftBlocks);
 
-		float velScale = isBraking ? 0.32f : 0.96f;
-		double futureRestX = restLX + velX * this.leftSwingDuration * velScale;
-		double futureRestZ = restLZ + velZ * this.leftSwingDuration * velScale;
+		boolean allowCurve = !isStrafing && !hasSneakEdgeLip && !isStoppingBrake;
+		evaluateArcTarget(
+			baseCenterX, baseCenterZ, forwardX, forwardZ, laneAxisX, laneAxisZ, laneHalfWidth, fwdShift,
+			velX, velZ, moveDirX, moveDirZ, horizSpeed, tangentialAcc, strideAhead,
+			this.leftSwingDuration, 0.96f, false, isStoppingBrake, allowCurve
+		);
 		double predictedY = entityY + clamp(velY * this.leftSwingDuration * 0.90f, -1.45f, 1.85f);
 		double dynStepUp = (velY > 0.30f || this.stairSlopeBlend > 0.15f) ? Mth.lerp(sprintBlend, 1.15f, 1.85f) : MAX_STEP_UP;
 		double dynStepDown = (velY < -0.30f || this.stairSlopeBlend < -0.15f) ? Mth.lerp(sprintBlend, 1.25f, 1.95f) : MAX_STEP_DOWN;
-		float leadX = moveDirX * strideAhead;
-		float leadZ = moveDirZ * strideAhead;
 
 		boolean wasOverLedge = this.leftOverLedge;
-		selectSmartLandingTarget(level, entityX, entityY, predictedY, entityZ, futureRestX, futureRestZ, restLX, restLZ, laneAxisX, laneAxisZ, leadX, leadZ, dynStepUp, dynStepDown, isCrouching, isStrafing, hasSneakEdgeLip, edgeLipX, edgeLipY, edgeLipZ, false);
+		selectSmartLandingTarget(
+			level, this.arcOutCenterX, entityY, predictedY, this.arcOutCenterZ,
+			this.arcOutRestX, this.arcOutRestZ, restLX, restLZ,
+			this.arcOutLaneX, this.arcOutLaneZ, this.arcOutLeadX, this.arcOutLeadZ,
+			dynStepUp, dynStepDown, isCrouching, isStrafing, hasSneakEdgeLip, edgeLipX, edgeLipY, edgeLipZ, false
+		);
 
 		double tdx = this.leftTargetX - this.leftStartX;
 		double tdy = this.leftTargetY - this.leftStartY;
@@ -910,7 +1112,7 @@ public final class ProceduralFootStepper {
 		double candX = futureRestX + leadX;
 		double candZ = futureRestZ + leadZ;
 
-		// Anti-scissor guard during open-ground walking/sprinting.
+		// Anti-scissor guard during open-ground walking/sprinting, evaluated in the predicted touchdown frame.
 		// On tight edges (slackline mode), DISABLE lateral repulsion whenever pushing outward would leave solid ground!
 		if (!hasSneakEdgeLip && !isStrafing) {
 			double relLat = (candX - entityX) * rightX + (candZ - entityZ) * rightZ;
@@ -918,7 +1120,7 @@ public final class ProceduralFootStepper {
 				double push = MIN_FOOT_SEPARATION_HALF - relLat;
 				double px = candX + rightX * push;
 				double pz = candZ + rightZ * push;
-				if (!Double.isNaN(this.groundProbe.sampleGroundY(level, px, predictedY, pz, dynStepUp, dynStepDown))) {
+				if (!Double.isNaN(sampleGroundY(level, px, predictedY, pz, dynStepUp, dynStepDown))) {
 					candX = px;
 					candZ = pz;
 				}
@@ -926,14 +1128,14 @@ public final class ProceduralFootStepper {
 				double push = -MIN_FOOT_SEPARATION_HALF - relLat;
 				double px = candX + rightX * push;
 				double pz = candZ + rightZ * push;
-				if (!Double.isNaN(this.groundProbe.sampleGroundY(level, px, predictedY, pz, dynStepUp, dynStepDown))) {
+				if (!Double.isNaN(sampleGroundY(level, px, predictedY, pz, dynStepUp, dynStepDown))) {
 					candX = px;
 					candZ = pz;
 				}
 			}
 		}
 
-		double hitY = this.groundProbe.sampleGroundY(level, candX, predictedY, candZ, dynStepUp, dynStepDown);
+		double hitY = sampleGroundY(level, candX, predictedY, candZ, dynStepUp, dynStepDown);
 
 		// Slackline edge walking: if the full forward stride fell slightly off the side of a block,
 		// IMMEDIATELY pull it sideways onto the solid block AHEAD (one foot right in front of the other!)
@@ -946,7 +1148,7 @@ public final class ProceduralFootStepper {
 		if (Double.isNaN(hitY) && (Math.abs(leadX) > 0.04f || Math.abs(leadZ) > 0.04f)) {
 			candX = futureRestX + leadX * 0.45f;
 			candZ = futureRestZ + leadZ * 0.45f;
-			hitY = this.groundProbe.sampleGroundY(level, candX, predictedY, candZ, dynStepUp, dynStepDown);
+			hitY = sampleGroundY(level, candX, predictedY, candZ, dynStepUp, dynStepDown);
 			if (Double.isNaN(hitY) && findNearestSolidBlockLip(level, candX, predictedY, candZ, 0.50)) {
 				candX = this.foundEdgeX;
 				candZ = this.foundEdgeZ;
@@ -956,7 +1158,7 @@ public final class ProceduralFootStepper {
 		if (Double.isNaN(hitY)) {
 			candX = futureRestX;
 			candZ = futureRestZ;
-			hitY = this.groundProbe.sampleGroundY(level, candX, predictedY, candZ, dynStepUp, dynStepDown);
+			hitY = sampleGroundY(level, candX, predictedY, candZ, dynStepUp, dynStepDown);
 			if (Double.isNaN(hitY) && findNearestSolidBlockLip(level, candX, predictedY, candZ, 0.55)) {
 				candX = this.foundEdgeX;
 				candZ = this.foundEdgeZ;
@@ -966,7 +1168,7 @@ public final class ProceduralFootStepper {
 		if (Double.isNaN(hitY)) {
 			candX = curRestX;
 			candZ = curRestZ;
-			hitY = this.groundProbe.sampleGroundY(level, candX, entityY, candZ, MAX_STEP_UP, MAX_STEP_DOWN);
+			hitY = sampleGroundY(level, candX, entityY, candZ, MAX_STEP_UP, MAX_STEP_DOWN);
 		}
 		if (Double.isNaN(hitY)) {
 			if (findNearestSolidBlockLip(level, candX, entityY, candZ, 0.60)) {
@@ -999,7 +1201,7 @@ public final class ProceduralFootStepper {
 				double targetLz = lz < 0.5 ? 0.25 : 0.75;
 				double refX = bx + Mth.lerp(0.55, lx, targetLx);
 				double refZ = bz + Mth.lerp(0.55, lz, targetLz);
-				double refY = this.groundProbe.sampleGroundY(level, refX, hitY, refZ, 0.15, 0.15);
+				double refY = sampleGroundY(level, refX, hitY, refZ, 0.15, 0.15);
 				if (!Double.isNaN(refY) && Math.abs(refY - hitY) < 0.05) {
 					candX = refX;
 					candZ = refZ;
@@ -1020,8 +1222,8 @@ public final class ProceduralFootStepper {
 		double mid1Z = Mth.lerp(0.38, startZ, candZ);
 		double mid2X = Mth.lerp(0.68, startX, candX);
 		double mid2Z = Mth.lerp(0.68, startZ, candZ);
-		double mid1Y = this.groundProbe.sampleGroundY(level, mid1X, midRefY, mid1Z, dynStepUp, MAX_STEP_DOWN);
-		double mid2Y = this.groundProbe.sampleGroundY(level, mid2X, midRefY, mid2Z, dynStepUp, MAX_STEP_DOWN);
+		double mid1Y = sampleGroundY(level, mid1X, midRefY, mid1Z, dynStepUp, MAX_STEP_DOWN);
+		double mid2Y = sampleGroundY(level, mid2X, midRefY, mid2Z, dynStepUp, MAX_STEP_DOWN);
 		double midObstacle = Math.max(startY, finalY);
 		if (!Double.isNaN(mid1Y) && mid1Y > midObstacle) {
 			midObstacle = mid1Y;
@@ -1144,59 +1346,103 @@ public final class ProceduralFootStepper {
 	}
 
 	/**
-	 * High-traction braking guard: if the player stops or cuts direction mid-swing, smoothly pull
-	 * the swing's landing target back within realistic reach of the current body so feet never
-	 * overshoot 1 block away like sliding on ice (while still finishing the swing cleanly).
+	 * Windowed mid-swing turn steering (strictly zero for {@code progress >= 0.72} so landings stay locked
+	 * with zero foot skating) plus high-traction braking reach clamping and future-frame anti-scissor.
 	 */
 	private void clampActiveRightTargetForBraking(
 		Level level,
-		double entityX,
+		double baseCenterX,
 		double entityY,
-		double entityZ,
-		double restRX,
-		double restRZ,
-		float rightX,
-		float rightZ,
+		double baseCenterZ,
+		float forwardX,
+		float forwardZ,
+		float laneAxisX,
+		float laneAxisZ,
+		float laneHalfWidth,
+		float fwdShift,
 		float velX,
 		float velZ,
+		float moveDirX,
+		float moveDirZ,
 		float horizSpeed,
+		float tangentialAcc,
+		float strideAhead,
 		float maxTetherDist,
+		boolean isMoving,
 		boolean isStrafing,
+		boolean hasSneakEdgeLip,
+		boolean isStoppingBrake,
 		float dt
 	) {
 		float remTime = Math.max(0.0f, (1.0f - this.rightSwingProgress) * this.rightSwingDuration);
-		double anchorX = restRX + velX * remTime * 0.95;
-		double anchorZ = restRZ + velZ * remTime * 0.95;
-		double dx = this.rightTargetX - anchorX;
-		double dz = this.rightTargetZ - anchorZ;
+		boolean allowCurve = !isStrafing && !hasSneakEdgeLip && !isStoppingBrake;
+		evaluateArcTarget(
+			baseCenterX, baseCenterZ, forwardX, forwardZ, laneAxisX, laneAxisZ, laneHalfWidth, fwdShift,
+			velX, velZ, moveDirX, moveDirZ, horizSpeed, tangentialAcc, strideAhead,
+			remTime, 0.95f, true, isStoppingBrake, allowCurve
+		);
+
+		double anchorCenterX = this.arcOutCenterX;
+		double anchorCenterZ = this.arcOutCenterZ;
+		double anchorRestX = this.arcOutRestX;
+		double anchorRestZ = this.arcOutRestZ;
+		float futLaneX = this.arcOutLaneX;
+		float futLaneZ = this.arcOutLaneZ;
+		boolean adjusted = false;
+
+		// 1. Windowed mid-swing turn steering (active ONLY while airborne t < 0.72, zeroed strictly on final descent)
+		if (this.rightSwingProgress < STEER_COMMIT_PROGRESS && isMoving && allowCurve && Math.abs(this.smoothTurnRateRad) > 0.15f) {
+			float u = (STEER_COMMIT_PROGRESS - this.rightSwingProgress) / STEER_COMMIT_PROGRESS;
+			float wSteer = u * u;
+			float pull = clamp(dt * 36.0f, 0.0f, 1.0f) * wSteer;
+			double idealX = anchorRestX + this.arcOutLeadX;
+			double idealZ = anchorRestZ + this.arcOutLeadZ;
+			double candX = Mth.lerp(pull, this.rightTargetX, idealX);
+			double candZ = Mth.lerp(pull, this.rightTargetZ, idealZ);
+			double gy = sampleGroundY(level, candX, entityY, candZ, MAX_STEP_UP, MAX_STEP_DOWN);
+			if (!Double.isNaN(gy) && Math.abs(gy - this.rightTargetY) <= 0.12) {
+				this.rightTargetX = candX;
+				this.rightTargetZ = candZ;
+				this.rightTargetY = gy;
+				this.rightOverLedge = false;
+			}
+		}
+
+		// 2. High-traction braking reach clamp around the predicted touchdown anchor
+		double dx = this.rightTargetX - anchorRestX;
+		double dz = this.rightTargetZ - anchorRestZ;
 		double distSq = dx * dx + dz * dz;
 		float allowedReach = clamp(0.26f + horizSpeed * 0.115f, 0.26f, maxTetherDist);
-		boolean adjusted = false;
 		if (distSq > allowedReach * allowedReach) {
 			double inv = allowedReach / Math.sqrt(distSq);
-			double clampedX = anchorX + dx * inv;
-			double clampedZ = anchorZ + dz * inv;
+			double clampedX = anchorRestX + dx * inv;
+			double clampedZ = anchorRestZ + dz * inv;
 			float pull = clamp(dt * 18.0f, 0.0f, 1.0f);
 			this.rightTargetX = Mth.lerp(pull, this.rightTargetX, clampedX);
 			this.rightTargetZ = Mth.lerp(pull, this.rightTargetZ, clampedZ);
 			adjusted = true;
 		}
-		if (!isStrafing) {
-			double relLat = (this.rightTargetX - entityX) * rightX + (this.rightTargetZ - entityZ) * rightZ;
+
+		// 3. Future-frame anti-scissor (evaluated at predicted touchdown center along rotated lane axis)
+		if (!isStrafing && this.rightSwingProgress < STEER_COMMIT_PROGRESS) {
+			double relLat = (this.rightTargetX - anchorCenterX) * futLaneX + (this.rightTargetZ - anchorCenterZ) * futLaneZ;
 			if (relLat < MIN_FOOT_SEPARATION_HALF) {
 				double push = MIN_FOOT_SEPARATION_HALF - relLat;
-				double pushedX = this.rightTargetX + rightX * push;
-				double pushedZ = this.rightTargetZ + rightZ * push;
+				double pushedX = this.rightTargetX + futLaneX * push;
+				double pushedZ = this.rightTargetZ + futLaneZ * push;
 				// Never push a foot off a block ledge into the void just for lateral separation!
-				if (!Double.isNaN(this.groundProbe.sampleGroundY(level, pushedX, entityY, pushedZ, MAX_STEP_UP, MAX_STEP_DOWN))) {
+				double pushGy = sampleGroundY(level, pushedX, entityY, pushedZ, MAX_STEP_UP, MAX_STEP_DOWN);
+				if (!Double.isNaN(pushGy) && Math.abs(pushGy - this.rightTargetY) <= 0.12) {
 					this.rightTargetX = pushedX;
 					this.rightTargetZ = pushedZ;
-					adjusted = true;
+					this.rightTargetY = pushGy;
+					this.rightOverLedge = false;
 				}
 			}
 		}
+
 		if (adjusted) {
-			double gy = this.groundProbe.sampleGroundY(level, this.rightTargetX, entityY, this.rightTargetZ, MAX_STEP_UP, MAX_STEP_DOWN);
+			double gy = sampleGroundY(level, this.rightTargetX, entityY, this.rightTargetZ, MAX_STEP_UP, MAX_STEP_DOWN);
 			if (!Double.isNaN(gy)) {
 				this.rightTargetY = gy;
 				this.rightOverLedge = false;
@@ -1211,53 +1457,94 @@ public final class ProceduralFootStepper {
 
 	private void clampActiveLeftTargetForBraking(
 		Level level,
-		double entityX,
+		double baseCenterX,
 		double entityY,
-		double entityZ,
-		double restLX,
-		double restLZ,
-		float rightX,
-		float rightZ,
+		double baseCenterZ,
+		float forwardX,
+		float forwardZ,
+		float laneAxisX,
+		float laneAxisZ,
+		float laneHalfWidth,
+		float fwdShift,
 		float velX,
 		float velZ,
+		float moveDirX,
+		float moveDirZ,
 		float horizSpeed,
+		float tangentialAcc,
+		float strideAhead,
 		float maxTetherDist,
+		boolean isMoving,
 		boolean isStrafing,
+		boolean hasSneakEdgeLip,
+		boolean isStoppingBrake,
 		float dt
 	) {
 		float remTime = Math.max(0.0f, (1.0f - this.leftSwingProgress) * this.leftSwingDuration);
-		double anchorX = restLX + velX * remTime * 0.95;
-		double anchorZ = restLZ + velZ * remTime * 0.95;
-		double dx = this.leftTargetX - anchorX;
-		double dz = this.leftTargetZ - anchorZ;
+		boolean allowCurve = !isStrafing && !hasSneakEdgeLip && !isStoppingBrake;
+		evaluateArcTarget(
+			baseCenterX, baseCenterZ, forwardX, forwardZ, laneAxisX, laneAxisZ, laneHalfWidth, fwdShift,
+			velX, velZ, moveDirX, moveDirZ, horizSpeed, tangentialAcc, strideAhead,
+			remTime, 0.95f, false, isStoppingBrake, allowCurve
+		);
+
+		double anchorCenterX = this.arcOutCenterX;
+		double anchorCenterZ = this.arcOutCenterZ;
+		double anchorRestX = this.arcOutRestX;
+		double anchorRestZ = this.arcOutRestZ;
+		float futLaneX = this.arcOutLaneX;
+		float futLaneZ = this.arcOutLaneZ;
+		boolean adjusted = false;
+
+		if (this.leftSwingProgress < STEER_COMMIT_PROGRESS && isMoving && allowCurve && Math.abs(this.smoothTurnRateRad) > 0.15f) {
+			float u = (STEER_COMMIT_PROGRESS - this.leftSwingProgress) / STEER_COMMIT_PROGRESS;
+			float wSteer = u * u;
+			float pull = clamp(dt * 36.0f, 0.0f, 1.0f) * wSteer;
+			double idealX = anchorRestX + this.arcOutLeadX;
+			double idealZ = anchorRestZ + this.arcOutLeadZ;
+			double candX = Mth.lerp(pull, this.leftTargetX, idealX);
+			double candZ = Mth.lerp(pull, this.leftTargetZ, idealZ);
+			double gy = sampleGroundY(level, candX, entityY, candZ, MAX_STEP_UP, MAX_STEP_DOWN);
+			if (!Double.isNaN(gy) && Math.abs(gy - this.leftTargetY) <= 0.12) {
+				this.leftTargetX = candX;
+				this.leftTargetZ = candZ;
+				this.leftTargetY = gy;
+				this.leftOverLedge = false;
+			}
+		}
+
+		double dx = this.leftTargetX - anchorRestX;
+		double dz = this.leftTargetZ - anchorRestZ;
 		double distSq = dx * dx + dz * dz;
 		float allowedReach = clamp(0.26f + horizSpeed * 0.115f, 0.26f, maxTetherDist);
-		boolean adjusted = false;
 		if (distSq > allowedReach * allowedReach) {
 			double inv = allowedReach / Math.sqrt(distSq);
-			double clampedX = anchorX + dx * inv;
-			double clampedZ = anchorZ + dz * inv;
+			double clampedX = anchorRestX + dx * inv;
+			double clampedZ = anchorRestZ + dz * inv;
 			float pull = clamp(dt * 18.0f, 0.0f, 1.0f);
 			this.leftTargetX = Mth.lerp(pull, this.leftTargetX, clampedX);
 			this.leftTargetZ = Mth.lerp(pull, this.leftTargetZ, clampedZ);
 			adjusted = true;
 		}
-		if (!isStrafing) {
-			double relLat = (this.leftTargetX - entityX) * rightX + (this.leftTargetZ - entityZ) * rightZ;
+
+		if (!isStrafing && this.leftSwingProgress < STEER_COMMIT_PROGRESS) {
+			double relLat = (this.leftTargetX - anchorCenterX) * futLaneX + (this.leftTargetZ - anchorCenterZ) * futLaneZ;
 			if (relLat > -MIN_FOOT_SEPARATION_HALF) {
 				double push = -MIN_FOOT_SEPARATION_HALF - relLat;
-				double pushedX = this.leftTargetX + rightX * push;
-				double pushedZ = this.leftTargetZ + rightZ * push;
-				// Never push a foot off a block ledge into the void just for lateral separation!
-				if (!Double.isNaN(this.groundProbe.sampleGroundY(level, pushedX, entityY, pushedZ, MAX_STEP_UP, MAX_STEP_DOWN))) {
+				double pushedX = this.leftTargetX + futLaneX * push;
+				double pushedZ = this.leftTargetZ + futLaneZ * push;
+				double pushGy = sampleGroundY(level, pushedX, entityY, pushedZ, MAX_STEP_UP, MAX_STEP_DOWN);
+				if (!Double.isNaN(pushGy) && Math.abs(pushGy - this.leftTargetY) <= 0.12) {
 					this.leftTargetX = pushedX;
 					this.leftTargetZ = pushedZ;
-					adjusted = true;
+					this.leftTargetY = pushGy;
+					this.leftOverLedge = false;
 				}
 			}
 		}
+
 		if (adjusted) {
-			double gy = this.groundProbe.sampleGroundY(level, this.leftTargetX, entityY, this.leftTargetZ, MAX_STEP_UP, MAX_STEP_DOWN);
+			double gy = sampleGroundY(level, this.leftTargetX, entityY, this.leftTargetZ, MAX_STEP_UP, MAX_STEP_DOWN);
 			if (!Double.isNaN(gy)) {
 				this.leftTargetY = gy;
 				this.leftOverLedge = false;
@@ -1304,7 +1591,7 @@ public final class ProceduralFootStepper {
 		if (clamped) {
 			this.rightWorldX = restRX + dx;
 			this.rightWorldZ = restRZ + dz;
-			double gy = this.groundProbe.sampleGroundY(level, this.rightWorldX, entityY, this.rightWorldZ, MAX_STEP_UP, MAX_STEP_DOWN);
+			double gy = sampleGroundY(level, this.rightWorldX, entityY, this.rightWorldZ, MAX_STEP_UP, MAX_STEP_DOWN);
 			if (Double.isNaN(gy)) {
 				if (findNearestSolidBlockLip(level, this.rightWorldX, entityY, this.rightWorldZ, 0.42)) {
 					this.rightWorldX = this.foundEdgeX;
@@ -1375,7 +1662,7 @@ public final class ProceduralFootStepper {
 		if (clamped) {
 			this.leftWorldX = restLX + dx;
 			this.leftWorldZ = restLZ + dz;
-			double gy = this.groundProbe.sampleGroundY(level, this.leftWorldX, entityY, this.leftWorldZ, MAX_STEP_UP, MAX_STEP_DOWN);
+			double gy = sampleGroundY(level, this.leftWorldX, entityY, this.leftWorldZ, MAX_STEP_UP, MAX_STEP_DOWN);
 			if (Double.isNaN(gy)) {
 				if (findNearestSolidBlockLip(level, this.leftWorldX, entityY, this.leftWorldZ, 0.42)) {
 					this.leftWorldX = this.foundEdgeX;
@@ -1425,7 +1712,7 @@ public final class ProceduralFootStepper {
 			base = isCrouching ? 0.26f : 0.23f;
 		}
 		float wadeSlowdown = extraLiftBlocks * 0.20f;
-		return clamp(base + wadeSlowdown, 0.14f, 0.28f);
+		return clamp(base + wadeSlowdown, 0.12f, 0.28f);
 	}
 
 	private static float clamp(float value, float min, float max) {

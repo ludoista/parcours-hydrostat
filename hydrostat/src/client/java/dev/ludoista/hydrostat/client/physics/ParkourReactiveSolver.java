@@ -1,6 +1,12 @@
 package dev.ludoista.hydrostat.client.physics;
 
+import dev.ludoista.hydrostat.client.physics.parkour.BarPoleChoreographer;
+import dev.ludoista.hydrostat.client.physics.parkour.DiveVaultChoreographer;
+import dev.ludoista.hydrostat.client.physics.parkour.RollUnderChoreographer;
+import dev.ludoista.hydrostat.client.physics.parkour.SlidePoseChoreographer;
+import dev.ludoista.hydrostat.client.physics.parkour.WallRunChoreographer;
 import net.minecraft.util.Mth;
+import net.minecraft.world.level.Level;
 
 /**
  * Zero-allocation, timeline-free reactive 3rd-person solver for Parcours live signals:
@@ -24,6 +30,18 @@ public final class ParkourReactiveSolver {
 	public static final int CAT_NONE = 0;
 	public static final int CAT_HANGING = 1;
 	public static final int CAT_CLIMBING = 2;
+
+	public static final int MODE_NONE = 0;
+	public static final int MODE_SLIDE = 1;
+	public static final int MODE_ROLL = 2;
+	public static final int MODE_UNDERBAR = 3;
+	public static final int MODE_POLE_SPIN = 4;
+	public static final int MODE_POLE_HOLD = 5;
+	public static final int MODE_CEILING_GRIP = 6;
+	public static final int MODE_WALL_RUN = 7;
+	public static final int MODE_DIVE_VAULT = 8;
+	public static final int FLAG_ROLL_FROM_DIVE = 1 << 3;
+	public static final int FLAG_DIVE_SKIM = 1 << 4;
 
 	private static final float BLOCKS_TO_PX = 16.0f;
 	private static final float SHOULDER_SIDE_BLOCKS = 5.0f / 16.0f;
@@ -88,6 +106,22 @@ public final class ParkourReactiveSolver {
 	private int wallKickLegSide = 1; // +1 = right leg against wall, -1 = left leg
 	private boolean wallKickPulsePending;
 
+	// Modular maneuver choreographers (dedicated subpackage, zero allocation)
+	private final SlidePoseChoreographer slideChoreographer = new SlidePoseChoreographer();
+	private final RollUnderChoreographer rollUnderChoreographer = new RollUnderChoreographer();
+	private final BarPoleChoreographer barPoleChoreographer = new BarPoleChoreographer();
+	private final WallRunChoreographer wallRunChoreographer = new WallRunChoreographer();
+	private final DiveVaultChoreographer diveVaultChoreographer = new DiveVaultChoreographer();
+	private float vanillaHeadPitchRad;
+	private float vanillaRightArmXRot;
+	private float vanillaLeftArmXRot;
+	private float vanillaRightLegXRot;
+	private float vanillaLeftLegXRot;
+	private float liveCeilingClearance = 3.0f;
+	private double prevEntityX;
+	private double prevEntityZ;
+	private boolean hasPrevEntityPos;
+
 	// Pre-allocated shared ladder/spotting scratch holders (zero allocation)
 	private final ClimbPoseHelper.ArmIkResult climbArmOut = new ClimbPoseHelper.ArmIkResult();
 	private final ClimbPoseHelper.SpottingResult spottingOut = new ClimbPoseHelper.SpottingResult();
@@ -105,47 +139,63 @@ public final class ParkourReactiveSolver {
 	public float bodyXRot;
 	public float bodyYRot;
 	public float bodyZRot;
+	public float bodyXOffsetPx;
 	public float bodyYOffsetPx;
 	public float bodyZOffsetPx;
 
 	public float headXRot;
 	public float headYRot;
 	public float headZRot;
+	public float headXOffsetPx;
+	public float headYOffsetPx;
+	public float headZOffsetPx;
 
 	public float rightArmXRot;
 	public float rightArmZRot;
+	public float rightArmXOffsetPx;
+	public float rightArmYOffsetPx;
 	public float rightArmZOffsetPx;
 	public float rightArmOverrideWeight;
 
 	public float leftArmXRot;
 	public float leftArmZRot;
+	public float leftArmXOffsetPx;
+	public float leftArmYOffsetPx;
 	public float leftArmZOffsetPx;
 	public float leftArmOverrideWeight;
+	public boolean hasExplicitArmOffsets;
+	public boolean preCancelledVanilla;
 
 	public float rightLegXRot;
+	public float rightLegYRot;
 	public float rightLegZRot;
+	public float rightLegXOffsetPx;
 	public float rightLegYOffsetPx;
 	public float rightLegZOffsetPx;
 	public float leftLegXRot;
+	public float leftLegYRot;
 	public float leftLegZRot;
+	public float leftLegXOffsetPx;
 	public float leftLegYOffsetPx;
 	public float leftLegZOffsetPx;
 	public float legOverrideWeight;
 
 	/** True on the frame a vault/compact/cat engagement or release should trigger PoseInertializer. */
 	public boolean transitionTriggered;
+	/** Requested PoseInertializer transition duration (seconds) when {@link #transitionTriggered} is true. */
+	public float transitionDuration;
 
 	public void submitFlowState(float flow, boolean compactPosture) {
-		this.flow = clamp(flow, 0.0f, 1.0f);
+		this.flow = clamp(flow, 0.0f, 1.40f);
 		this.compactPosture = compactPosture;
 	}
 
 	public void submitStepAbsorption(float stepDeltaY) {
-		if (!Float.isFinite(stepDeltaY) || stepDeltaY <= 0.02f) {
+		if (!Float.isFinite(stepDeltaY) || Math.abs(stepDeltaY) <= 0.02f) {
 			return;
 		}
-		float clamped = Math.min(stepDeltaY, 1.6f);
-		this.stepAbsorbSpring.snap(Math.min(this.stepAbsorbSpring.value + clamped, 1.65f));
+		float clamped = clamp(stepDeltaY, -0.80f, 1.60f);
+		this.stepAbsorbSpring.snap(clamp(this.stepAbsorbSpring.value + clamped, -0.85f, 1.65f));
 	}
 
 	public void submitHandAnchor(
@@ -275,6 +325,144 @@ public final class ParkourReactiveSolver {
 		this.wallKickPulsePending = true;
 	}
 
+	/**
+	 * Routes generic modular parkour maneuver signals (Slide, Roll, Underbar, Pole, etc.) to dedicated choreographers.
+	 */
+	public void setVanillaHeadPitchRad(float pitchRad) {
+		this.vanillaHeadPitchRad = Float.isFinite(pitchRad) ? pitchRad : 0.0f;
+	}
+
+	public void setVanillaLimbXRot(float rightArmXRot, float leftArmXRot, float rightLegXRot, float leftLegXRot) {
+		this.vanillaRightArmXRot = Float.isFinite(rightArmXRot) ? rightArmXRot : 0.0f;
+		this.vanillaLeftArmXRot = Float.isFinite(leftArmXRot) ? leftArmXRot : 0.0f;
+		this.vanillaRightLegXRot = Float.isFinite(rightLegXRot) ? rightLegXRot : 0.0f;
+		this.vanillaLeftLegXRot = Float.isFinite(leftLegXRot) ? leftLegXRot : 0.0f;
+	}
+
+	public void setLiveCeilingClearance(float clearanceBlocks) {
+		this.liveCeilingClearance = (Float.isFinite(clearanceBlocks) && clearanceBlocks > 0.0f) ? clearanceBlocks : 3.0f;
+	}
+
+	public void submitParkourManeuver(
+		int modeOrdinal,
+		int flags,
+		float paramA,
+		float paramB,
+		float dirX,
+		float dirZ,
+		double anchorX,
+		double anchorY,
+		double anchorZ
+	) {
+		if (modeOrdinal == MODE_SLIDE) {
+			this.slideChoreographer.submit(true, paramA, paramB, flags);
+			this.rollUnderChoreographer.submitRoll(false, 1);
+			this.rollUnderChoreographer.submitUnder(false);
+			this.barPoleChoreographer.clear();
+			this.wallRunChoreographer.clear();
+			this.diveVaultChoreographer.clear();
+		} else if (modeOrdinal == MODE_ROLL) {
+			this.slideChoreographer.submit(false, 0.0f, 0.0f, 0);
+			int side = paramA < 0.0f ? -1 : 1;
+			boolean fromDive = (flags & FLAG_ROLL_FROM_DIVE) != 0;
+			this.rollUnderChoreographer.submitRoll(true, side, fromDive);
+			this.rollUnderChoreographer.submitUnder(false);
+			this.barPoleChoreographer.clear();
+			this.wallRunChoreographer.clear();
+			this.diveVaultChoreographer.clear();
+		} else if (modeOrdinal == MODE_UNDERBAR) {
+			this.slideChoreographer.submit(false, 0.0f, 0.0f, 0);
+			this.rollUnderChoreographer.submitRoll(false, 1);
+			boolean hasSill = paramB > 0.0f;
+			float progress = Math.abs(paramB) > 1.0e-4f
+				? clamp((Math.abs(paramB) - 0.05f) / 0.95f, 0.0f, 1.0f)
+				: 0.5f;
+			this.rollUnderChoreographer.submitUnder(true, paramA, hasSill, progress);
+			this.barPoleChoreographer.clear();
+			this.wallRunChoreographer.clear();
+			this.diveVaultChoreographer.clear();
+		} else if (modeOrdinal == MODE_POLE_SPIN || modeOrdinal == MODE_POLE_HOLD || modeOrdinal == MODE_CEILING_GRIP) {
+			this.slideChoreographer.submit(false, 0.0f, 0.0f, 0);
+			this.rollUnderChoreographer.submitRoll(false, 1);
+			this.rollUnderChoreographer.submitUnder(false);
+			this.barPoleChoreographer.submit(modeOrdinal, flags, paramA, paramB, dirX, dirZ, anchorX, anchorY, anchorZ);
+			this.wallRunChoreographer.clear();
+			this.diveVaultChoreographer.clear();
+		} else if (modeOrdinal == MODE_WALL_RUN) {
+			this.slideChoreographer.submit(false, 0.0f, 0.0f, 0);
+			this.rollUnderChoreographer.submitRoll(false, 1);
+			this.rollUnderChoreographer.submitUnder(false);
+			this.barPoleChoreographer.clear();
+			this.wallRunChoreographer.submit(true, flags, paramA, paramB);
+			this.diveVaultChoreographer.clear();
+		} else if (modeOrdinal == MODE_DIVE_VAULT) {
+			this.slideChoreographer.submit(false, 0.0f, 0.0f, 0);
+			this.rollUnderChoreographer.submitRoll(false, 1);
+			this.rollUnderChoreographer.submitUnder(false);
+			this.barPoleChoreographer.clear();
+			this.wallRunChoreographer.clear();
+			this.diveVaultChoreographer.submit(true, flags, paramA, paramB);
+		} else {
+			this.slideChoreographer.submit(false, 0.0f, 0.0f, 0);
+			this.rollUnderChoreographer.submitRoll(false, 1);
+			this.rollUnderChoreographer.submitUnder(false);
+			this.barPoleChoreographer.clear();
+			this.wallRunChoreographer.clear();
+			this.diveVaultChoreographer.clear();
+		}
+	}
+
+	public boolean isRollVisualActive() {
+		return this.rollUnderChoreographer.isRollActive();
+	}
+
+	public float getRollPhase() {
+		return this.rollUnderChoreographer.getRollPhase();
+	}
+
+	public float getUnderWeight() {
+		return this.rollUnderChoreographer.getUnderWeight();
+	}
+
+	public float getSlideWeight() {
+		return this.slideChoreographer.getWeight();
+	}
+
+	public float getBarPoleWeight() {
+		return this.barPoleChoreographer.getWeight();
+	}
+
+	public float getWallRunWeight() {
+		return this.wallRunChoreographer.getWeight();
+	}
+
+	public float getDiveVaultWeight() {
+		return this.diveVaultChoreographer.getWeight();
+	}
+
+	public float getProneGroundWeight() {
+		return clamp(Math.max(this.rollUnderChoreographer.getUnderWeight(), this.diveVaultChoreographer.getWeight()), 0.0f, 1.0f);
+	}
+
+	public float getSlideRollWeight() {
+		return clamp(Math.max(this.slideChoreographer.getWeight(), this.rollUnderChoreographer.isRollActive() ? 1.0f : 0.0f), 0.0f, 1.0f);
+	}
+
+	public boolean isSlideActiveOrBlending() {
+		return this.slideChoreographer.isActive() || this.slideChoreographer.getWeight() > 0.005f;
+	}
+
+	/**
+	 * Feeds live relative ground heights and overhead ceiling clearance for procedural Slide biomechanics.
+	 */
+	public void submitSlideEnvironment(float frontRelY, float backRelY, float ceilingClearanceBlocks) {
+		this.slideChoreographer.submitEnvironment(frontRelY, backRelY, ceilingClearanceBlocks);
+	}
+
+	public float getLegOverrideWeight() {
+		return this.legOverrideWeight;
+	}
+
 	public float getFlow() {
 		return this.flow;
 	}
@@ -285,6 +473,13 @@ public final class ParkourReactiveSolver {
 
 	public boolean isCompactPosture() {
 		return this.compactPosture;
+	}
+
+	public boolean isProneOrCompact() {
+		return this.compactPosture
+			|| this.rollUnderChoreographer.isLowCeilingCrawlActive()
+			|| this.rollUnderChoreographer.isUnderExplicitActive()
+			|| this.diveVaultChoreographer.isActive();
 	}
 
 	public int getVaultType() {
@@ -313,6 +508,34 @@ public final class ParkourReactiveSolver {
 
 	public float getWallKickWeight() {
 		return this.wallKickWeight;
+	}
+
+	public float getCatCombinedWeight() {
+		return Math.max(this.catWeight, this.catClimbWeight);
+	}
+
+	public float getLiveCeilingClearance() {
+		return this.liveCeilingClearance;
+	}
+
+	public boolean isUnderAxialSpinActive() {
+		return this.rollUnderChoreographer.isUnderAxialSpinActive();
+	}
+
+	public int getBarPoleRenderMode() {
+		return this.barPoleChoreographer.getRenderMode();
+	}
+
+	public float getBarPoleClimbPhase() {
+		return this.barPoleChoreographer.getClimbPhase();
+	}
+
+	public float getBarPoleLegPendulumPitch() {
+		return this.barPoleChoreographer.getLegPendulumPitch();
+	}
+
+	public float getBarPoleLegPendulumRoll() {
+		return this.barPoleChoreographer.getLegPendulumRoll();
 	}
 
 	/**
@@ -355,8 +578,118 @@ public final class ParkourReactiveSolver {
 		float relHeadYawDeg,
 		float vanillaHeadYRad
 	) {
+		step(dt, entityX, entityY, entityZ, fwdX, fwdZ, rightX, rightZ, velForward, onGround, bypassed, relHeadYawDeg, vanillaHeadYRad, false);
+	}
+
+	/**
+	 * Advances reactive signals once per world render frame (zero heap allocations).
+	 *
+	 * @param relHeadYawDeg   signed head yaw relative to the wall-facing direction ({@code -180..+180 deg})
+	 * @param vanillaHeadYRad vanilla {@code head.yRot} set by {@code HumanoidModel#setupAnim} (radians)
+	 * @param isCrouching     {@code true} when Vanilla {@code HumanoidModel#setupAnim} pre-applied crouching pose offsets
+	 */
+	public void step(
+		float dt,
+		double entityX,
+		double entityY,
+		double entityZ,
+		float fwdX,
+		float fwdZ,
+		float rightX,
+		float rightZ,
+		float velForward,
+		boolean onGround,
+		boolean bypassed,
+		float relHeadYawDeg,
+		float vanillaHeadYRad,
+		boolean isCrouching
+	) {
+		step(dt, entityX, entityY, entityZ, fwdX, fwdZ, rightX, rightZ, velForward, onGround, bypassed, relHeadYawDeg, vanillaHeadYRad, isCrouching, true);
+	}
+
+	/**
+	 * Advances reactive signals once per world render frame (zero heap allocations).
+	 */
+	public void step(
+		float dt,
+		double entityX,
+		double entityY,
+		double entityZ,
+		float fwdX,
+		float fwdZ,
+		float rightX,
+		float rightZ,
+		float velForward,
+		boolean onGround,
+		boolean bypassed,
+		float relHeadYawDeg,
+		float vanillaHeadYRad,
+		boolean isCrouching,
+		boolean rightDominant
+	) {
+		step(dt, entityX, entityY, entityZ, fwdX, fwdZ, rightX, rightZ, velForward, onGround, bypassed, relHeadYawDeg, vanillaHeadYRad, isCrouching, rightDominant, false);
+	}
+
+	/**
+	 * Advances reactive signals once per world render frame (zero heap allocations).
+	 */
+	public void step(
+		float dt,
+		double entityX,
+		double entityY,
+		double entityZ,
+		float fwdX,
+		float fwdZ,
+		float rightX,
+		float rightZ,
+		float velForward,
+		boolean onGround,
+		boolean bypassed,
+		float relHeadYawDeg,
+		float vanillaHeadYRad,
+		boolean isCrouching,
+		boolean rightDominant,
+		boolean isCompactHitbox
+	) {
+		step(
+			dt, entityX, entityY, entityZ, fwdX, fwdZ, rightX, rightZ,
+			velForward, onGround, bypassed, relHeadYawDeg, vanillaHeadYRad,
+			isCrouching, rightDominant, isCompactHitbox, null, 0.0f, 0.0f
+		);
+	}
+
+	/**
+	 * Advances reactive signals once per world render frame (zero heap allocations).
+	 */
+	public void step(
+		float dt,
+		double entityX,
+		double entityY,
+		double entityZ,
+		float fwdX,
+		float fwdZ,
+		float rightX,
+		float rightZ,
+		float velForward,
+		boolean onGround,
+		boolean bypassed,
+		float relHeadYawDeg,
+		float vanillaHeadYRad,
+		boolean isCrouching,
+		boolean rightDominant,
+		boolean isCompactHitbox,
+		Level level,
+		float bodyRotDeg,
+		float lookYawRateRad
+	) {
 		this.transitionTriggered = false;
+		this.transitionDuration = PoseInertializer.DEFAULT_TRANSITION_DURATION;
+		this.hasExplicitArmOffsets = false;
+		this.preCancelledVanilla = false;
 		dt = HydrostatMath.sanitizeDt(dt, MuscleJoint.MAX_DT);
+		this.prevEntityX = entityX;
+		this.prevEntityZ = entityZ;
+		this.hasPrevEntityPos = true;
 		if (bypassed) {
 			this.anchorActive = false;
 			this.compactPosture = false;
@@ -365,7 +698,44 @@ public final class ParkourReactiveSolver {
 			this.wallKickTimer = 0.0f;
 			this.wallKickWeight = 0.0f;
 			this.wallKickPulsePending = false;
+			this.slideChoreographer.clear();
+			this.rollUnderChoreographer.clear();
+			this.barPoleChoreographer.clear();
+			this.wallRunChoreographer.clear();
+			this.diveVaultChoreographer.clear();
 			this.flow = 0.0f;
+		}
+
+		// 0a. Advance modular Slide & Roll/Under choreographers and propagate C^2 PoseInertializer transitions
+		this.slideChoreographer.step(dt, bypassed, velForward);
+		if (this.slideChoreographer.consumeTransitionTriggered()) {
+			this.transitionTriggered = true;
+		}
+		boolean lowCeilingProne = (this.liveCeilingClearance > 0.05f && this.liveCeilingClearance <= 1.25f)
+			&& !this.slideChoreographer.isActive()
+			&& !this.rollUnderChoreographer.isRollActive()
+			&& !this.rollUnderChoreographer.isUnderExplicitActive()
+			&& !this.diveVaultChoreographer.isActive()
+			&& !this.anchorActive
+			&& !this.wallRunChoreographer.isActive()
+			&& this.barPoleChoreographer.getActiveMode() == BarPoleChoreographer.MODE_NONE;
+		this.rollUnderChoreographer.step(dt, bypassed, this.liveCeilingClearance, lowCeilingProne, entityX, entityZ);
+		if (this.rollUnderChoreographer.consumeTransitionTriggered()) {
+			this.transitionTriggered = true;
+			this.transitionDuration = this.rollUnderChoreographer.getExitTransitionDuration();
+		}
+		this.barPoleChoreographer.step(dt, bypassed, fwdX, fwdZ, rightX, rightZ);
+		if (this.barPoleChoreographer.consumeTransitionTriggered()) {
+			this.transitionTriggered = true;
+		}
+		this.wallRunChoreographer.step(dt, bypassed);
+		if (this.wallRunChoreographer.consumeTransitionTriggered()) {
+			this.transitionTriggered = true;
+		}
+		this.diveVaultChoreographer.step(dt, bypassed);
+		if (this.diveVaultChoreographer.consumeTransitionTriggered()) {
+			this.transitionTriggered = true;
+			this.transitionDuration = RollUnderChoreographer.FAST_EXIT_TRANSITION_DURATION;
 		}
 
 		// 0. Transient Wall Kick (Tic-Tac) impulse decay (~0.16s, dissolved via PoseInertializer)
@@ -458,6 +828,89 @@ public final class ParkourReactiveSolver {
 			decayVaultWeights(dt, 0.0f, 0.0f, 0.0f, 0.0f);
 			this.activeWeight = Math.max(this.wallKickWeight, this.compactBlend);
 			solveWallKickPose();
+			return;
+		}
+
+		// 2d. If Parkour Roll is active, solve coupled 6-part rolling ball kinematics (no weight-scaled theta!)
+		if (this.rollUnderChoreographer.isRollActive()) {
+			decayVaultWeights(dt, 0.0f, 0.0f, 0.0f, 0.0f);
+			this.activeWeight = 1.0f;
+			this.rollUnderChoreographer.applyRollTo(
+				this, isCrouching, rightDominant, this.vanillaHeadPitchRad, vanillaHeadYRad,
+				this.vanillaRightArmXRot, this.vanillaLeftArmXRot, this.vanillaRightLegXRot, this.vanillaLeftLegXRot
+			);
+			return;
+		}
+
+		// 2e. If Precision 1-block Dive-Vault is actively running, delegate to DiveVaultChoreographer first
+		if (this.diveVaultChoreographer.isActive() && this.diveVaultChoreographer.getWeight() > 0.005f && !this.anchorActive) {
+			decayVaultWeights(dt, 0.0f, 0.0f, 0.0f, 0.0f);
+			this.activeWeight = Math.max(this.diveVaultChoreographer.getWeight(), this.compactBlend);
+			this.diveVaultChoreographer.applyTo(
+				this, isCrouching, rightDominant, this.vanillaHeadPitchRad, vanillaHeadYRad,
+				this.vanillaRightArmXRot, this.vanillaLeftArmXRot, this.vanillaRightLegXRot, this.vanillaLeftLegXRot
+			);
+			return;
+		}
+
+		// 2e1. If explicit Under-bar aperture tuck is active, delegate to RollUnderChoreographer
+		if (this.rollUnderChoreographer.isUnderExplicitActive() && this.rollUnderChoreographer.getUnderWeight() > 0.005f && !this.anchorActive) {
+			decayVaultWeights(dt, 0.0f, 0.0f, 0.0f, 0.0f);
+			this.activeWeight = Math.max(this.rollUnderChoreographer.getUnderWeight(), this.compactBlend);
+			this.rollUnderChoreographer.applyUnderTo(
+				this, isCrouching, rightDominant, this.vanillaHeadPitchRad, vanillaHeadYRad,
+				this.vanillaRightArmXRot, this.vanillaLeftArmXRot, this.vanillaRightLegXRot, this.vanillaLeftLegXRot
+			);
+			return;
+		}
+
+		// 2f. If Pole Spin / Pole Hold / Ceiling Grip is active (or dissolving), delegate to BarPoleChoreographer
+		if (this.barPoleChoreographer.getWeight() > 0.005f && !this.anchorActive) {
+			decayVaultWeights(dt, 0.0f, 0.0f, 0.0f, 0.0f);
+			this.activeWeight = Math.max(this.barPoleChoreographer.getWeight(), this.compactBlend);
+			this.barPoleChoreographer.applyTo(
+				this, level, entityX, entityY, entityZ, fwdX, fwdZ, rightX, rightZ, isCrouching,
+				this.vanillaRightArmXRot, this.vanillaLeftArmXRot, this.vanillaRightLegXRot, this.vanillaLeftLegXRot,
+				bodyRotDeg, relHeadYawDeg, vanillaHeadYRad, lookYawRateRad
+			);
+			return;
+		}
+
+		// 2f2. If Horizontal Wall-Run is active (or dissolving), delegate to WallRunChoreographer
+		if (this.wallRunChoreographer.getWeight() > 0.005f && !this.anchorActive) {
+			decayVaultWeights(dt, 0.0f, 0.0f, 0.0f, 0.0f);
+			this.activeWeight = Math.max(this.wallRunChoreographer.getWeight(), this.compactBlend);
+			this.wallRunChoreographer.applyTo(this);
+			return;
+		}
+
+		// 2g. Evaluate Slide choreographer BEFORE passive lowCeilingProne so Slide is never hijacked by 1-block crawl
+		if (this.slideChoreographer.getWeight() > 0.005f && !this.anchorActive) {
+			decayVaultWeights(dt, 0.0f, 0.0f, 0.0f, 0.0f);
+			this.activeWeight = Math.max(this.slideChoreographer.getWeight(), this.compactBlend);
+			this.slideChoreographer.applyTo(this, isCrouching, rightDominant);
+			return;
+		}
+
+		// 2h. Passive low-ceiling 1-block prone crawl (or dissolving underbar) when Slide is not active
+		if (this.rollUnderChoreographer.getUnderWeight() > 0.005f && !this.anchorActive && !this.slideChoreographer.isActive()) {
+			decayVaultWeights(dt, 0.0f, 0.0f, 0.0f, 0.0f);
+			this.activeWeight = Math.max(this.rollUnderChoreographer.getUnderWeight(), this.compactBlend);
+			this.rollUnderChoreographer.applyUnderTo(
+				this, isCrouching, rightDominant, this.vanillaHeadPitchRad, vanillaHeadYRad,
+				this.vanillaRightArmXRot, this.vanillaLeftArmXRot, this.vanillaRightLegXRot, this.vanillaLeftLegXRot
+			);
+			return;
+		}
+
+		// 2i. If Precision 1-block Dive-Vault is dissolving (and not replaced by low-ceiling crawl), finish blend-out
+		if (this.diveVaultChoreographer.getWeight() > 0.005f && !this.anchorActive) {
+			decayVaultWeights(dt, 0.0f, 0.0f, 0.0f, 0.0f);
+			this.activeWeight = Math.max(this.diveVaultChoreographer.getWeight(), this.compactBlend);
+			this.diveVaultChoreographer.applyTo(
+				this, isCrouching, rightDominant, this.vanillaHeadPitchRad, vanillaHeadYRad,
+				this.vanillaRightArmXRot, this.vanillaLeftArmXRot, this.vanillaRightLegXRot, this.vanillaLeftLegXRot
+			);
 			return;
 		}
 
@@ -597,6 +1050,32 @@ public final class ParkourReactiveSolver {
 			default -> solveSpeedPose(
 				w, c, clearanceNeed, desiredRightXRot, desiredRightZRot, desiredLeftXRot, desiredLeftZRot
 			);
+		}
+
+		// Low-ceiling head/torso clearance clamp during Vaults/Compact so HEAD_TOP never clips overhead blocks
+		if (this.liveCeilingClearance < 1.55f) {
+			float ceilModelY = 24.0f - this.liveCeilingClearance * BLOCKS_TO_PX;
+			float minSafeNeckY = ceilModelY + 8.0f;
+			float curNeckY = (isCrouching ? 3.2f : 0.0f) + this.bodyYOffsetPx;
+			float blend = clamp((1.55f - this.liveCeilingClearance) / 0.35f, 0.0f, 1.0f);
+			if (curNeckY < minSafeNeckY) {
+				float pushDownPx = (minSafeNeckY - curNeckY) * blend;
+				this.bodyYOffsetPx += pushDownPx;
+				this.headYOffsetPx += pushDownPx;
+			}
+			// In a 1-block gap (< 1.35 clearance), pitch torso horizontal and trail legs so the silhouette fits inside
+			if (this.liveCeilingClearance < 1.35f) {
+				float flatBlend = clamp((1.35f - this.liveCeilingClearance) / 0.25f, 0.0f, 1.0f) * Math.max(c, w);
+				if (flatBlend > 0.05f) {
+					this.bodyXRot = Math.max(this.bodyXRot, 1.28f * flatBlend);
+					this.headXRot = Math.max(this.headXRot, 0.72f * flatBlend);
+					this.rightLegXRot = Mth.lerp(flatBlend, this.rightLegXRot, 1.22f);
+					this.leftLegXRot = Mth.lerp(flatBlend, this.leftLegXRot, 1.12f);
+					this.rightLegYOffsetPx = Mth.lerp(flatBlend, this.rightLegYOffsetPx, 4.4f);
+					this.leftLegYOffsetPx = Mth.lerp(flatBlend, this.leftLegYOffsetPx, 4.4f);
+					this.legOverrideWeight = Math.max(this.legOverrideWeight, 0.92f * flatBlend);
+				}
+			}
 		}
 	}
 
@@ -1113,6 +1592,17 @@ public final class ParkourReactiveSolver {
 		this.wallKickWeight = 0.0f;
 		this.wallKickLegSide = 1;
 		this.wallKickPulsePending = false;
+		this.slideChoreographer.reset();
+		this.rollUnderChoreographer.reset();
+		this.barPoleChoreographer.reset();
+		this.wallRunChoreographer.reset();
+		this.diveVaultChoreographer.reset();
+		this.vanillaHeadPitchRad = 0.0f;
+		this.vanillaRightArmXRot = 0.0f;
+		this.vanillaLeftArmXRot = 0.0f;
+		this.vanillaRightLegXRot = 0.0f;
+		this.vanillaLeftLegXRot = 0.0f;
+		this.liveCeilingClearance = 3.0f;
 		this.activeWeight = 0.0f;
 		this.transitionTriggered = false;
 		clearPoseOutputs();
@@ -1153,25 +1643,39 @@ public final class ParkourReactiveSolver {
 		this.bodyXRot = 0.0f;
 		this.bodyYRot = 0.0f;
 		this.bodyZRot = 0.0f;
+		this.bodyXOffsetPx = 0.0f;
 		this.bodyYOffsetPx = 0.0f;
 		this.bodyZOffsetPx = 0.0f;
 		this.headXRot = 0.0f;
 		this.headYRot = 0.0f;
 		this.headZRot = 0.0f;
+		this.headXOffsetPx = 0.0f;
+		this.headYOffsetPx = 0.0f;
+		this.headZOffsetPx = 0.0f;
 		this.rightArmXRot = 0.0f;
 		this.rightArmZRot = 0.0f;
+		this.rightArmXOffsetPx = 0.0f;
+		this.rightArmYOffsetPx = 0.0f;
 		this.rightArmZOffsetPx = 0.0f;
 		this.rightArmOverrideWeight = 0.0f;
 		this.leftArmXRot = 0.0f;
 		this.leftArmZRot = 0.0f;
+		this.leftArmXOffsetPx = 0.0f;
+		this.leftArmYOffsetPx = 0.0f;
 		this.leftArmZOffsetPx = 0.0f;
 		this.leftArmOverrideWeight = 0.0f;
+		this.hasExplicitArmOffsets = false;
+		this.preCancelledVanilla = false;
 		this.rightLegXRot = 0.0f;
+		this.rightLegYRot = 0.0f;
 		this.rightLegZRot = 0.0f;
+		this.rightLegXOffsetPx = 0.0f;
 		this.rightLegYOffsetPx = 0.0f;
 		this.rightLegZOffsetPx = 0.0f;
 		this.leftLegXRot = 0.0f;
+		this.leftLegYRot = 0.0f;
 		this.leftLegZRot = 0.0f;
+		this.leftLegXOffsetPx = 0.0f;
 		this.leftLegYOffsetPx = 0.0f;
 		this.leftLegZOffsetPx = 0.0f;
 		this.legOverrideWeight = 0.0f;

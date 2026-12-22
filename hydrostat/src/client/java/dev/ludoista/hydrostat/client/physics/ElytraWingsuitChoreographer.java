@@ -183,9 +183,11 @@ public final class ElytraWingsuitChoreographer {
 	 */
 	public void snapToFlight(float lookPitchDeg) {
 		reset();
+		float safePitchDeg = clamp(lookPitchDeg, -75.0f, 75.0f);
 		this.smoothElytraBlend = 1.0f;
-		this.smoothElytraPitchDeg = -90.0f - clamp(lookPitchDeg, -75.0f, 75.0f);
+		this.smoothElytraPitchDeg = -90.0f - safePitchDeg;
 		this.wasFallFlying = true;
+		solveWingsuitPose(1.0f, safePitchDeg, 0.0f, 0.0f);
 	}
 
 	/**

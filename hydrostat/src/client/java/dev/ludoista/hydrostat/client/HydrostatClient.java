@@ -93,16 +93,39 @@ public final class HydrostatClient implements ClientModInitializer {
 		public void submitWallKick(int entityId, float normalX, float normalZ, int kickLegSide) {
 			HydrostatStateManager.submitWallKick(entityId, normalX, normalZ, kickLegSide);
 		}
+
+		@Override
+		public void submitParkourManeuver(
+			int entityId,
+			int modeOrdinal,
+			int flags,
+			float paramA,
+			float paramB,
+			float dirX,
+			float dirZ,
+			double anchorX,
+			double anchorY,
+			double anchorZ
+		) {
+			HydrostatStateManager.submitParkourManeuver(
+				entityId, modeOrdinal, flags, paramA, paramB, dirX, dirZ, anchorX, anchorY, anchorZ
+			);
+		}
+
+		@Override
+		public boolean copyDebugPoseSnapshot(int entityId, float[] out48) {
+			return HydrostatStateManager.copyDebugPoseSnapshot(entityId, out48);
+		}
 	};
 
 	@Override
 	public void onInitializeClient() {
 		HydrostatConfig.load();
 		HydrostatProvider.register(CLIENT_API);
-		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
 			HydrostatStateManager.clearAll();
 			NeaCompatBridge.clearAll();
-		});
+		}));
 		LOGGER.info("[Hydrostat] v{} initialized (client procedural muscle solver)", HydrostatApi.API_VERSION);
 	}
 }

@@ -102,6 +102,15 @@ public final class MuscleJoint {
 		this.velocity = 0.0f;
 	}
 
+	/**
+	 * Immediately positions the joint at {@code target} (clamped to limits) with zero velocity,
+	 * used to seed clean steady-state poses (e.g., Elytra flight snapshot across chunk hitches).
+	 */
+	public void snapTo(float target) {
+		this.value = clamp(target, minLimit, maxLimit);
+		this.velocity = 0.0f;
+	}
+
 	public void reset() {
 		this.value = 0.0f;
 		this.velocity = 0.0f;

@@ -107,4 +107,34 @@ class PoseInertializerTest {
 		assertEquals(-1.2f, inertializer.getOut(PoseInertializer.RIGHT_ARM + PoseInertializer.CH_XROT), 1.0e-5f);
 		assertEquals(-0.9f, inertializer.getOut(PoseInertializer.LEFT_LEG + PoseInertializer.CH_XROT), 1.0e-5f);
 	}
+
+	@Test
+	void rotationalChannelTransitionFromTwoPiToZeroWrapsToZeroWithoutReverseSpin() {
+		PoseInertializer inertializer = new PoseInertializer();
+		float twoPi = (float) (Math.PI * 2.0);
+
+		// End of a full 360-degree Parkour Roll: all xRot channels sit at +2*PI (~6.283 rad)
+		for (int part = 0; part < PoseInertializer.PART_COUNT; part++) {
+			int base = part * PoseInertializer.CHANNELS_PER_PART;
+			inertializer.setPartTarget(base, 0.0f, 0.0f, 0.0f, twoPi, 0.0f, 0.0f);
+		}
+		inertializer.step(0.016f);
+		inertializer.step(0.016f);
+
+		// Roll finishes -> trigger inertializer transition back to 0.0 rad
+		inertializer.triggerTransition(0.24f);
+		for (int part = 0; part < PoseInertializer.PART_COUNT; part++) {
+			int base = part * PoseInertializer.CHANNELS_PER_PART;
+			inertializer.setPartTarget(base, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+		}
+
+		// Shortest-angle wrap: wrapRadians(2*PI - 0.0) == 0.0 -> zero -360 degree reverse rewind!
+		for (int frame = 0; frame < 16; frame++) {
+			inertializer.step(0.016f);
+			for (int part = 0; part < PoseInertializer.PART_COUNT; part++) {
+				float xRot = inertializer.getOut(part * PoseInertializer.CHANNELS_PER_PART + PoseInertializer.CH_XROT);
+				assertTrue(Math.abs(xRot) < 0.02f, "Expected zero reverse spin on part " + part + ", got " + xRot);
+			}
+		}
+	}
 }

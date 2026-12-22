@@ -100,4 +100,69 @@ public interface HydrostatApi {
 	 * @param kickLegSide {@code +1} for right leg kicking the wall, {@code -1} for left leg
 	 */
 	void submitWallKick(int entityId, float normalX, float normalZ, int kickLegSide);
+
+	/**
+	 * Submits a generic modular parkour maneuver state (Slide, Roll, Underbar, Pole, Ceiling, Wall Run)
+	 * using primitives only (zero heap allocation).
+	 *
+	 * @param entityId    network entity ID
+	 * @param modeOrdinal {@code ParkourMode} ordinal ({@code 0=NONE, 1=SLIDE, ...})
+	 * @param flags       mode-specific bitflags
+	 * @param paramA      mode-specific primary scalar (e.g., signed slope pitch in radians for Slide)
+	 * @param paramB      mode-specific secondary scalar (e.g., tuck side {@code +1 / -1} for Slide)
+	 * @param dirX        world movement/heading direction X
+	 * @param dirZ        world movement/heading direction Z
+	 * @param anchorX     optional world anchor X
+	 * @param anchorY     optional world anchor Y
+	 * @param anchorZ     optional world anchor Z
+	 */
+	default void submitParkourManeuver(
+		int entityId,
+		int modeOrdinal,
+		int flags,
+		float paramA,
+		float paramB,
+		float dirX,
+		float dirZ,
+		double anchorX,
+		double anchorY,
+		double anchorZ
+	) {
+	}
+
+	/** Minimum snapshot buffer length (core 6-part pose deltas + legacy diagnostics, indices {@code 0..47}). */
+	int DEBUG_SNAPSHOT_MIN_LEN = 48;
+	/** Extended snapshot buffer length (adds per-choreographer weights, arm overrides, inertializer & bar/pole state, indices {@code 48..63}). */
+	int DEBUG_SNAPSHOT_EXTENDED_LEN = 64;
+
+	int IDX_BAR_POLE_WEIGHT = 48;
+	int IDX_DIVE_VAULT_WEIGHT = 49;
+	int IDX_WALL_RUN_WEIGHT = 50;
+	int IDX_SLIDE_WEIGHT = 51;
+	int IDX_CAT_WEIGHT = 52;
+	int IDX_WALL_KICK_WEIGHT = 53;
+	int IDX_RIGHT_ARM_OVERRIDE_W = 54;
+	int IDX_LEFT_ARM_OVERRIDE_W = 55;
+	int IDX_LIVE_CEILING_CLEARANCE = 56;
+	int IDX_UNDER_AXIAL_SPIN_ACTIVE = 57;
+	int IDX_INERTIALIZER_REMAINING_SEC = 58;
+	int IDX_BAR_POLE_RENDER_MODE = 59;
+	int IDX_BAR_POLE_CLIMB_PHASE = 60;
+	int IDX_BAR_POLE_PENDULUM_PITCH = 61;
+	int IDX_BAR_POLE_PENDULUM_ROLL = 62;
+	int IDX_SPRINT_FACTOR = 63;
+
+	/**
+	 * Copies a zero-allocation snapshot of the entity's current 3rd-person procedural pose
+	 * deltas and Parkour solver weights for client-side diagnostics (e.g., F8 analyzer).
+	 * Populates indices {@code 0..47} when {@code out.length >= 48}, and additionally
+	 * populates extended choreographer/transition channels {@code 48..63} when {@code out.length >= 64}.
+	 *
+	 * @param entityId network entity ID
+	 * @param out      pre-allocated array of length {@code >= 48} (recommended {@code >= 64})
+	 * @return {@code true} if the entity state exists on the client and {@code out} was populated
+	 */
+	default boolean copyDebugPoseSnapshot(int entityId, float[] out) {
+		return false;
+	}
 }

@@ -1,6 +1,7 @@
 package dev.ludoista.hydrostat.client.state;
 
 import dev.ludoista.hydrostat.client.HydrostatClient;
+import dev.ludoista.hydrostat.client.compat.flashback.FlashbackHydrostatCompat;
 import dev.ludoista.hydrostat.client.physics.MuscleJoint;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
@@ -22,6 +23,8 @@ public final class HydrostatStateManager {
 	private static final float MIN_FRAME_DT = 1.0e-4f;
 	private static final float DEFAULT_FIRST_FRAME_DT = 1.0f / 60.0f;
 	private static final double NANOS_TO_SECONDS = 1.0e-9;
+	private static final double TICKS_TO_SECONDS = 0.05;
+	private static final double REPLAY_JUMP_RESET_TICKS = 20.0;
 
 	private static final Int2ObjectOpenHashMap<HydrostatEntityState> STATES = new Int2ObjectOpenHashMap<>();
 
@@ -30,6 +33,9 @@ public final class HydrostatStateManager {
 	private static float currentFrameDt = 0.0f;
 	private static boolean inWorldExtraction = false;
 	private static boolean loggedOffThreadAccess = false;
+	private static boolean wasInFlashbackReplay = false;
+	private static boolean hasLastReplayTick = false;
+	private static double lastReplayTick = 0.0;
 
 	private HydrostatStateManager() {
 	}
@@ -58,6 +64,50 @@ public final class HydrostatStateManager {
 		}
 		worldFrameId++;
 		long nowNanos = System.nanoTime();
+		if (FlashbackHydrostatCompat.isInReplay()) {
+			if (!wasInFlashbackReplay) {
+				STATES.clear();
+				wasInFlashbackReplay = true;
+				hasLastReplayTick = false;
+			}
+			lastFrameNanos = nowNanos;
+			double replayTick = FlashbackHydrostatCompat.getReplayTickDouble();
+			if (!Double.isFinite(replayTick)) {
+				currentFrameDt = 0.0f;
+			} else if (!hasLastReplayTick) {
+				lastReplayTick = replayTick;
+				hasLastReplayTick = true;
+				currentFrameDt = 0.0f;
+			} else {
+				double deltaTicks = replayTick - lastReplayTick;
+				lastReplayTick = replayTick;
+				if (deltaTicks < -1.0e-4 || deltaTicks > REPLAY_JUMP_RESET_TICKS) {
+					// Timeline rewind or scrub jump: clear spring & foot-lock history to avoid stretching
+					STATES.clear();
+					currentFrameDt = 0.0f;
+				} else if (FlashbackHydrostatCompat.isReplayPaused() || deltaTicks <= 1.0e-6) {
+					currentFrameDt = 0.0f;
+				} else {
+					float rawDt = (float) (deltaTicks * TICKS_TO_SECONDS);
+					if (!Float.isFinite(rawDt) || rawDt < MIN_FRAME_DT) {
+						rawDt = MIN_FRAME_DT;
+					} else if (rawDt > MuscleJoint.MAX_DT) {
+						rawDt = MuscleJoint.MAX_DT;
+					}
+					currentFrameDt = rawDt;
+				}
+			}
+			inWorldExtraction = true;
+			return;
+		}
+		if (wasInFlashbackReplay) {
+			wasInFlashbackReplay = false;
+			hasLastReplayTick = false;
+			lastReplayTick = 0.0;
+			STATES.clear();
+			lastFrameNanos = 0L;
+		}
+
 		Minecraft mc = Minecraft.getInstance();
 		boolean paused = mc != null && mc.isPaused();
 
@@ -208,6 +258,34 @@ public final class HydrostatStateManager {
 		getOrCreateState(entityId).submitWallKick(normalX, normalZ, kickLegSide);
 	}
 
+	public static void submitParkourManeuver(
+		int entityId,
+		int modeOrdinal,
+		int flags,
+		float paramA,
+		float paramB,
+		float dirX,
+		float dirZ,
+		double anchorX,
+		double anchorY,
+		double anchorZ
+	) {
+		if (!ensureClientThread()) {
+			return;
+		}
+		getOrCreateState(entityId).submitParkourManeuver(
+			modeOrdinal, flags, paramA, paramB, dirX, dirZ, anchorX, anchorY, anchorZ
+		);
+	}
+
+	public static boolean copyDebugPoseSnapshot(int entityId, float[] out48) {
+		if (!ensureClientThread() || out48 == null || out48.length < 48) {
+			return false;
+		}
+		HydrostatEntityState state = STATES.get(entityId);
+		return state != null && state.copyDebugPoseSnapshot(out48);
+	}
+
 	/**
 	 * Clears all cached entity states (invoked on server disconnect).
 	 */
@@ -219,6 +297,9 @@ public final class HydrostatStateManager {
 		inWorldExtraction = false;
 		lastFrameNanos = 0L;
 		currentFrameDt = 0.0f;
+		wasInFlashbackReplay = false;
+		hasLastReplayTick = false;
+		lastReplayTick = 0.0;
 	}
 
 	private static void evictInactive() {

@@ -56,4 +56,22 @@ class ElytraWingsuitChoreographerTest {
 		}
 		assertEquals(0.0f, wingsuit.smoothElytraBlend, 1.0e-4f);
 	}
+
+	@Test
+	void snapToFlightSeedsSteadyStateWingsuitPoseAndClearsImpacts() {
+		ElytraWingsuitChoreographer wingsuit = new ElytraWingsuitChoreographer();
+		// Dirty state with bank roll and kinetic impact
+		wingsuit.evaluate(true, false, true, 25.0f, 3.0f, 0.0f, -6.0f, 18.0f, 10, 0.5f, 1.0f, 1.0f, 120.0f, 16.0f, 0.02f);
+
+		wingsuit.snapToFlight(-15.0f);
+
+		assertEquals(1.0f, wingsuit.smoothElytraBlend, 1.0e-5f);
+		assertEquals(-75.0f, wingsuit.smoothElytraPitchDeg, 1.0e-4f);
+		assertEquals(0.0f, wingsuit.elytraBankRollDeg, 1.0e-5f);
+		assertEquals(0.0f, wingsuit.wallSplatBlend, 1.0e-5f);
+		assertTrue(wingsuit.headPitchRad < -0.15f, "Expected head lifted in snapshot pose, got " + wingsuit.headPitchRad);
+		assertTrue(wingsuit.rightArmXRot > 0.15f && wingsuit.leftArmXRot > 0.15f);
+		assertTrue(wingsuit.rightArmZRot > 0.25f && wingsuit.leftArmZRot < -0.25f);
+		assertTrue(wingsuit.rightLegXRot > 0.10f && wingsuit.leftLegXRot > 0.10f);
+	}
 }
