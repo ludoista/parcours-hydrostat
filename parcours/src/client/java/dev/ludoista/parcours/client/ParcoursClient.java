@@ -5,6 +5,9 @@ import dev.ludoista.hydrostat.api.HydrostatProvider;
 import dev.ludoista.parcours.ParcoursMod;
 import dev.ludoista.parcours.client.bridge.HydrostatParkourBridge;
 import dev.ludoista.parcours.client.camera.ParkourCameraController;
+import dev.ludoista.parcours.client.compat.FlashbackParcoursCompat;
+import dev.ludoista.parcours.client.debug.MovementAnalyzer;
+import dev.ludoista.parcours.impact.ParcoursGameRules;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -13,9 +16,13 @@ public final class ParcoursClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		HydrostatParkourBridge.registerClientReceivers();
+		MovementAnalyzer.register();
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+			MovementAnalyzer.stopOnDisconnect();
 			ParkourCameraController.reset();
 			ParkourClientInputController.resetTracking();
+			FlashbackParcoursCompat.resetRecorderTracking();
+			ParcoursGameRules.resetClientDefault();
 		});
 
 		if (!verifyHandshake()) {

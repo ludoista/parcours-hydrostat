@@ -360,6 +360,15 @@ public final class ObstacleProbe {
 			return false;
 		}
 
+		boolean standingClear = hasClearance(
+			level, pos, faceX + inwardX * 0.15, obstacleTopY, faceZ + inwardZ * 0.15, rightX, rightZ, REQUIRED_STANDING_CLEARANCE
+		);
+		if (vaultType == VaultType.KONG
+			&& !standingClear
+			&& !isVerticalBandClear(level, pos, faceX + inwardX * 0.15, obstacleTopY + 0.90, obstacleTopY + 1.38, faceZ + inwardZ * 0.15)) {
+			vaultType = (sprinting && flow >= 0.25f) ? VaultType.SPEED : VaultType.STEP;
+		}
+
 		// 6. Determine hand side and world-space anchor on real VoxelShape
 		int handSide;
 		if (vaultType == VaultType.KONG) {
@@ -384,10 +393,6 @@ public final class ObstacleProbe {
 				anchorTopY = sideTopY;
 			}
 		}
-
-		boolean standingClear = hasClearance(
-			level, pos, faceX + inwardX * 0.15, obstacleTopY, faceZ + inwardZ * 0.15, rightX, rightZ, REQUIRED_STANDING_CLEARANCE
-		);
 
 		out.found = true;
 		out.vaultType = vaultType;

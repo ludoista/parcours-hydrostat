@@ -1,8 +1,15 @@
 package dev.ludoista.parcours.state;
 
+import dev.ludoista.parcours.bar.CeilingGripProbe;
+import dev.ludoista.parcours.bar.PoleProbe;
+import dev.ludoista.parcours.impact.ImpactBreachDetector;
+import dev.ludoista.parcours.physics.DiveVaultProbe;
 import dev.ludoista.parcours.physics.LedgeProbe;
 import dev.ludoista.parcours.physics.ObstacleProbe;
+import dev.ludoista.parcours.physics.SlopeProbe;
+import dev.ludoista.parcours.physics.UnderApertureProbe;
 import dev.ludoista.parcours.physics.WallProbe;
+import dev.ludoista.parcours.physics.WallRunProbe;
 
 /**
  * Compact, zero-allocation per-player parkour state attached via {@link ParkourActor}.
@@ -14,10 +21,19 @@ public final class ParkourState {
 	public float currentHorizontalSpeed;
 	public float smoothedDirX;
 	public float smoothedDirZ;
+	public double prevTickX;
+	public double prevTickZ;
+	public boolean hasPrevTickPos;
 
-	// Decoupled posture state
+	// Decoupled posture & modular maneuver state
 	public Posture posture = Posture.STANDING;
 	public int compactMinTicks;
+	public ParkourMode activeMode = ParkourMode.NONE;
+	public final SlideState slide = new SlideState();
+	public final RollUnderState rollUnder = new RollUnderState();
+	public final BarPoleState bar = new BarPoleState();
+	public final WallRunState wallRun = new WallRunState();
+	public final DiveVaultState dive = new DiveVaultState();
 
 	// Ground / coyote-time & landing momentum conservation
 	public boolean wasOnGround = true;
@@ -62,6 +78,9 @@ public final class ParkourState {
 	public int catCooldownTicks;
 	public int catClimbTicks;
 	public boolean catRequireSpaceRelease;
+	public boolean catRequireBackwardRelease;
+	public int sneakDropArmedTicks;
+	public int sneakDropWindowTicks;
 	public boolean catClimbForwardIntent;
 	public double ledgeAnchorX;
 	public double ledgeAnchorY;
@@ -137,11 +156,20 @@ public final class ParkourState {
 	public boolean catEngageEventPending;
 	public boolean catClimbEventPending;
 
+	// Kinetic impact breach (doors / gates / glass) cooldown & client sync/camera flags
+	public int impactBreachCooldownTicks;
+	public boolean impactBreachEventPending;
+	public boolean impactBreachWasGlass;
+	public boolean impactBreachSyncPending;
+	public float impactBreachDirX;
+	public float impactBreachDirZ;
+
 	// Server move-validation grace window (only active during Vault, Cat, or legitimate high Flow)
 	public int moveValidationGraceTicks;
 
 	// Network sync tracking (server -> tracking clients)
 	public boolean syncDirty;
+	public boolean maneuverSyncDirty;
 	public float lastSyncedFlow;
 	public Posture lastSyncedPosture = Posture.STANDING;
 
@@ -149,15 +177,32 @@ public final class ParkourState {
 	public final ObstacleProbe.Result probeResult = new ObstacleProbe.Result();
 	public final LedgeProbe.Result ledgeProbeResult = new LedgeProbe.Result();
 	public final WallProbe.Result wallProbeResult = new WallProbe.Result();
+	public final SlopeProbe.Result slopeProbeResult = new SlopeProbe.Result();
+	public final UnderApertureProbe.Result underProbeResult = new UnderApertureProbe.Result();
+	public final ImpactBreachDetector.Result impactProbeResult = new ImpactBreachDetector.Result();
+	public final PoleProbe.Result poleProbeResult = new PoleProbe.Result();
+	public final CeilingGripProbe.Result ceilingProbeResult = new CeilingGripProbe.Result();
+	public final WallRunProbe.Result wallRunProbeResult = new WallRunProbe.Result();
+	public final DiveVaultProbe.Result diveProbeResult = new DiveVaultProbe.Result();
 	public final double[] scratchVel3 = new double[3];
+	public final float[] scratchSteer2 = new float[2];
 
 	public void reset() {
 		this.flow = 0.0f;
 		this.currentHorizontalSpeed = 0.0f;
 		this.smoothedDirX = 0.0f;
 		this.smoothedDirZ = 0.0f;
+		this.prevTickX = 0.0;
+		this.prevTickZ = 0.0;
+		this.hasPrevTickPos = false;
 		this.posture = Posture.STANDING;
 		this.compactMinTicks = 0;
+		this.activeMode = ParkourMode.NONE;
+		this.slide.reset();
+		this.rollUnder.reset();
+		this.bar.reset();
+		this.wallRun.reset();
+		this.dive.reset();
 		this.wasOnGround = true;
 		this.coyoteTicks = 0;
 		this.preLandingHorizSpeed = 0.0;
@@ -192,6 +237,9 @@ public final class ParkourState {
 		this.catCooldownTicks = 0;
 		this.catClimbTicks = 0;
 		this.catRequireSpaceRelease = false;
+		this.catRequireBackwardRelease = false;
+		this.sneakDropArmedTicks = 0;
+		this.sneakDropWindowTicks = 0;
 		this.catClimbForwardIntent = false;
 		this.ledgeAnchorX = 0.0;
 		this.ledgeAnchorY = 0.0;
@@ -238,8 +286,20 @@ public final class ParkourState {
 		this.kongEffortEventPending = false;
 		this.catEngageEventPending = false;
 		this.catClimbEventPending = false;
+		this.impactBreachCooldownTicks = 0;
+		this.impactBreachEventPending = false;
+		this.impactBreachWasGlass = false;
+		this.impactBreachSyncPending = false;
+		this.impactBreachDirX = 0.0f;
+		this.impactBreachDirZ = 0.0f;
+		this.impactProbeResult.clear();
+		this.poleProbeResult.clear();
+		this.ceilingProbeResult.clear();
+		this.wallRunProbeResult.clear();
+		this.diveProbeResult.clear();
 		this.moveValidationGraceTicks = 0;
 		this.syncDirty = false;
+		this.maneuverSyncDirty = false;
 		this.lastSyncedFlow = 0.0f;
 		this.lastSyncedPosture = Posture.STANDING;
 	}

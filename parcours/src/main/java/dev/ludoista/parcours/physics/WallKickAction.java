@@ -99,6 +99,7 @@ public final class WallKickAction {
 		computeWallKickVelocity(res.wallNormalX, res.wallNormalZ, lookDirX, lookDirZ, state.flow, vel);
 
 		state.wallKickCount++;
+		state.dive.clearCommitment();
 		state.wallKickCooldownTicks = WALL_KICK_COOLDOWN_TICKS;
 		state.lastWallKickNormalX = res.wallNormalX;
 		state.lastWallKickNormalZ = res.wallNormalZ;

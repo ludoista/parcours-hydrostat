@@ -2,6 +2,7 @@ package dev.ludoista.parcours;
 
 import dev.ludoista.hydrostat.api.HydrostatApi;
 import dev.ludoista.hydrostat.api.HydrostatProvider;
+import dev.ludoista.parcours.impact.ParcoursGameRules;
 import dev.ludoista.parcours.network.ParcoursNetworking;
 import net.fabricmc.api.ModInitializer;
 import org.slf4j.Logger;
@@ -14,6 +15,7 @@ public final class ParcoursMod implements ModInitializer {
 	@Override
 	public void onInitialize() {
 		ParcoursNetworking.registerCommon();
+		ParcoursGameRules.registerCommon();
 		HydrostatApi hydrostat = HydrostatProvider.get();
 		LOGGER.info("[Parcours] Initialized Flow & Speed Vault engine (Hydrostat API contract v{})", hydrostat.apiVersion());
 	}

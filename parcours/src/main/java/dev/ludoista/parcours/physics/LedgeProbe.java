@@ -1,5 +1,6 @@
 package dev.ludoista.parcours.physics;
 
+import dev.ludoista.parcours.bar.PoleProbe;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
@@ -16,10 +17,11 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 public final class LedgeProbe {
 	public static final double MIN_LEDGE_HEIGHT = 1.15;
 	public static final double MAX_LEDGE_HEIGHT = 2.35;
-	public static final double MAX_WALL_DIST = 0.60;
+	public static final double MAX_WALL_DIST = 0.72;
 	public static final double MIN_APPROACH_DOT = 0.60;
 	public static final double MAX_ENGAGE_VY = 0.18;
 	public static final int MIN_VAULT_AIR_TICKS_FOR_CAT = 3;
+	public static final double REQUIRED_HANDHOLD_CLEARANCE = 0.38;
 	public static final double REQUIRED_COMPACT_CLEARANCE = 0.90;
 	public static final double REQUIRED_STANDING_CLEARANCE = 1.80;
 	public static final double HANG_STANDOFF_FROM_WALL = 0.36;
@@ -29,14 +31,14 @@ public final class LedgeProbe {
 	private static final float TRAVERSE_INPUT_DEADZONE = 0.20f;
 	private static final double TRAVERSE_HAND_LEAD_MARGIN = 0.20;
 	private static final double TRAVERSE_BODY_HALF_WIDTH = 0.30;
-	private static final double TRAVERSE_LIP_CLEARANCE = 0.50;
+	private static final double TRAVERSE_LIP_CLEARANCE = 0.38;
 
 	public static final int CORNER_NONE = 0;
 	public static final int CORNER_OUTER = 1;
 	public static final int CORNER_INNER = 2;
 
-	private static final double MIN_SCAN_DIST = 0.20;
-	private static final int FRONT_SCAN_STEPS = 7;
+	private static final double MIN_SCAN_DIST = 0.16;
+	private static final int FRONT_SCAN_STEPS = 12;
 	private static final int BINARY_REFINE_STEPS = 3;
 	private static final double NORMAL_SAMPLE_EPS = 0.14;
 
@@ -95,6 +97,7 @@ public final class LedgeProbe {
 		public double hangX;
 		public double hangY;
 		public double hangZ;
+		public boolean hasClimbClearance;
 		public boolean hasStandingClearance;
 
 		final BlockPos.MutableBlockPos scratchPos = new BlockPos.MutableBlockPos();
@@ -115,6 +118,7 @@ public final class LedgeProbe {
 			this.hangX = 0.0;
 			this.hangY = 0.0;
 			this.hangZ = 0.0;
+			this.hasClimbClearance = false;
 			this.hasStandingClearance = false;
 		}
 	}
@@ -261,28 +265,100 @@ public final class LedgeProbe {
 		double faceX = feetX + nx * distToWall;
 		double faceZ = feetZ + nz * distToWall;
 
-		// Estimate outward horizontal wall normal
+		// Inspect hit block VoxelShape for isolated axial poles (deferred to PoleAction) and thin bars/panes
 		double interiorX = faceX + nx * 0.05;
 		double interiorZ = faceZ + nz * 0.05;
-		boolean solidPosX = isLedgeSolidAt(level, pos, interiorX + NORMAL_SAMPLE_EPS, interiorZ, searchMinY, ledgeTopY);
-		boolean solidNegX = isLedgeSolidAt(level, pos, interiorX - NORMAL_SAMPLE_EPS, interiorZ, searchMinY, ledgeTopY);
-		boolean solidPosZ = isLedgeSolidAt(level, pos, interiorX, interiorZ + NORMAL_SAMPLE_EPS, searchMinY, ledgeTopY);
-		boolean solidNegZ = isLedgeSolidAt(level, pos, interiorX, interiorZ - NORMAL_SAMPLE_EPS, searchMinY, ledgeTopY);
+		int hitBx = Mth.floor(interiorX);
+		int hitBy = Mth.floor(ledgeTopY - 0.08);
+		int hitBz = Mth.floor(interiorZ);
+		pos.set(hitBx, hitBy, hitBz);
+		VoxelShape hitShape = level.getBlockState(pos).getCollisionShape(level, pos);
+		if (hitShape.isEmpty()) {
+			hitBx = Mth.floor(faceX);
+			hitBz = Mth.floor(faceZ);
+			pos.set(hitBx, hitBy, hitBz);
+			hitShape = level.getBlockState(pos).getCollisionShape(level, pos);
+		}
 
-		double fnX = (solidPosX ? -1.0 : 0.0) + (solidNegX ? 1.0 : 0.0);
-		double fnZ = (solidPosZ ? -1.0 : 0.0) + (solidNegZ ? 1.0 : 0.0);
-		double fnLenSq = fnX * fnX + fnZ * fnZ;
-		if (fnLenSq > 1.0e-5) {
-			double invFn = 1.0 / Math.sqrt(fnLenSq);
-			fnX *= invFn;
-			fnZ *= invFn;
+		boolean thinEdge = false;
+		double thinAnchorX = 0.0;
+		double thinAnchorZ = 0.0;
+		double fnX;
+		double fnZ;
+
+		if (!hitShape.isEmpty()) {
+			double sMinX = hitShape.min(Direction.Axis.X);
+			double sMaxX = hitShape.max(Direction.Axis.X);
+			double sMinZ = hitShape.min(Direction.Axis.Z);
+			double sMaxZ = hitShape.max(Direction.Axis.Z);
+			if (PoleProbe.isAxialPoleBounds(sMinX, sMaxX, sMinZ, sMaxZ)) {
+				return false;
+			}
+			double spanX = sMaxX - sMinX;
+			double spanZ = sMaxZ - sMinZ;
+			boolean thinPanelZ = spanZ < 0.45 && spanX >= 0.45;
+			boolean thinPanelX = spanX < 0.45 && spanZ >= 0.45;
+			boolean thinCorner = spanX < 0.45 && spanZ < 0.45;
+			if (thinPanelZ || thinPanelX || thinCorner) {
+				thinEdge = true;
+				double barCx = hitBx + 0.5 * (sMinX + sMaxX);
+				double barCz = hitBz + 0.5 * (sMinZ + sMaxZ);
+				if (thinPanelZ) {
+					fnX = 0.0;
+					fnZ = feetZ >= barCz ? 1.0 : -1.0;
+					faceZ = hitBz + (fnZ > 0.0 ? sMaxZ : sMinZ);
+					thinAnchorX = Mth.clamp(faceX, hitBx + sMinX + 0.02, hitBx + sMaxX - 0.02);
+					thinAnchorZ = barCz;
+				} else if (thinPanelX) {
+					fnX = feetX >= barCx ? 1.0 : -1.0;
+					fnZ = 0.0;
+					faceX = hitBx + (fnX > 0.0 ? sMaxX : sMinX);
+					thinAnchorX = barCx;
+					thinAnchorZ = Mth.clamp(faceZ, hitBz + sMinZ + 0.02, hitBz + sMaxZ - 0.02);
+				} else {
+					if (Math.abs(feetX - barCx) >= Math.abs(feetZ - barCz)) {
+						fnX = feetX >= barCx ? 1.0 : -1.0;
+						fnZ = 0.0;
+						faceX = hitBx + (fnX > 0.0 ? sMaxX : sMinX);
+					} else {
+						fnX = 0.0;
+						fnZ = feetZ >= barCz ? 1.0 : -1.0;
+						faceZ = hitBz + (fnZ > 0.0 ? sMaxZ : sMinZ);
+					}
+					thinAnchorX = barCx;
+					thinAnchorZ = barCz;
+				}
+			} else {
+				fnX = 0.0;
+				fnZ = 0.0;
+			}
 		} else {
-			fnX = -nx;
-			fnZ = -nz;
+			fnX = 0.0;
+			fnZ = 0.0;
+		}
+
+		if (!thinEdge) {
+			// Estimate outward horizontal wall normal via finite-difference sampling for thick blocks
+			boolean solidPosX = isLedgeSolidAt(level, pos, interiorX + NORMAL_SAMPLE_EPS, interiorZ, searchMinY, ledgeTopY);
+			boolean solidNegX = isLedgeSolidAt(level, pos, interiorX - NORMAL_SAMPLE_EPS, interiorZ, searchMinY, ledgeTopY);
+			boolean solidPosZ = isLedgeSolidAt(level, pos, interiorX, interiorZ + NORMAL_SAMPLE_EPS, searchMinY, ledgeTopY);
+			boolean solidNegZ = isLedgeSolidAt(level, pos, interiorX, interiorZ - NORMAL_SAMPLE_EPS, searchMinY, ledgeTopY);
+
+			fnX = (solidPosX ? -1.0 : 0.0) + (solidNegX ? 1.0 : 0.0);
+			fnZ = (solidPosZ ? -1.0 : 0.0) + (solidNegZ ? 1.0 : 0.0);
+			double fnLenSq = fnX * fnX + fnZ * fnZ;
+			if (fnLenSq > 1.0e-5) {
+				double invFn = 1.0 / Math.sqrt(fnLenSq);
+				fnX *= invFn;
+				fnZ *= invFn;
+			} else {
+				fnX = -nx;
+				fnZ = -nz;
+			}
 		}
 
 		double approachDot = nx * (-fnX) + nz * (-fnZ);
-		if (approachDot < 0.05) {
+		if (!thinEdge && approachDot < 0.05) {
 			fnX = -nx;
 			fnZ = -nz;
 			approachDot = 1.0;
@@ -291,21 +367,38 @@ public final class LedgeProbe {
 		double inwardX = -fnX;
 		double inwardZ = -fnZ;
 
-		// Verify overhead compact clearance (>= 0.90 blocks) above ledgeTopY right behind the lip
-		boolean compactClear = hasClearance(
-			level, pos, faceX + inwardX * 0.22, ledgeTopY, faceZ + inwardZ * 0.22, rightX, rightZ, REQUIRED_COMPACT_CLEARANCE
+		double handCheckX = thinEdge ? thinAnchorX : (faceX + inwardX * 0.16);
+		double handCheckZ = thinEdge ? thinAnchorZ : (faceZ + inwardZ * 0.16);
+		double climbCheckX = thinEdge ? thinAnchorX : (faceX + inwardX * 0.22);
+		double climbCheckZ = thinEdge ? thinAnchorZ : (faceZ + inwardZ * 0.22);
+
+		// Verify handhold clearance (>= 0.38 blocks) above ledgeTopY so slabs and wall crevices are grabable
+		boolean handholdClear = hasClearance(
+			level, pos, handCheckX, ledgeTopY, handCheckZ, rightX, rightZ, REQUIRED_HANDHOLD_CLEARANCE
 		);
 
 		if (!canEngageCat(
 			onGround, vy, airborneFromVault, vaultAirTicks, catCooldownTicks,
-			ledgeHeight, distToWall, approachDot, compactClear
+			ledgeHeight, distToWall, approachDot, handholdClear
 		)) {
 			return false;
 		}
 
-		boolean standingClear = hasClearance(
-			level, pos, faceX + inwardX * 0.22, ledgeTopY, faceZ + inwardZ * 0.22, rightX, rightZ, REQUIRED_STANDING_CLEARANCE
+		boolean climbClear = hasClearance(
+			level, pos, climbCheckX, ledgeTopY, climbCheckZ, rightX, rightZ, REQUIRED_COMPACT_CLEARANCE
 		);
+		boolean standingClear = climbClear && hasClearance(
+			level, pos, climbCheckX, ledgeTopY, climbCheckZ, rightX, rightZ, REQUIRED_STANDING_CLEARANCE
+		);
+
+		double hangX = faceX + fnX * HANG_STANDOFF_FROM_WALL;
+		double hangY = ledgeTopY - HANG_FEET_BELOW_LEDGE;
+		double hangZ = faceZ + fnZ * HANG_STANDOFF_FROM_WALL;
+
+		// Reject grabbing inside cramped low-ceiling gaps (< 1.48 blocks at the hanging body column)
+		if (!VoxelColumnProbe.isVerticalBandClear(level, pos, hangX, hangY + 0.20, hangY + 1.48, hangZ)) {
+			return false;
+		}
 
 		out.found = true;
 		out.ledgeTopY = ledgeTopY;
@@ -314,14 +407,54 @@ public final class LedgeProbe {
 		out.approachDot = approachDot;
 		out.faceNormalX = (float) fnX;
 		out.faceNormalZ = (float) fnZ;
-		out.anchorX = faceX + inwardX * 0.04;
+		out.anchorX = thinEdge ? thinAnchorX : (faceX + inwardX * 0.04);
 		out.anchorY = ledgeTopY;
-		out.anchorZ = faceZ + inwardZ * 0.04;
-		out.hangX = faceX + fnX * HANG_STANDOFF_FROM_WALL;
-		out.hangY = ledgeTopY - HANG_FEET_BELOW_LEDGE;
-		out.hangZ = faceZ + fnZ * HANG_STANDOFF_FROM_WALL;
+		out.anchorZ = thinEdge ? thinAnchorZ : (faceZ + inwardZ * 0.04);
+		out.hangX = hangX;
+		out.hangY = hangY;
+		out.hangZ = hangZ;
+		out.hasClimbClearance = climbClear;
 		out.hasStandingClearance = standingClear;
 		return true;
+	}
+
+	/**
+	 * Dynamically verifies whether there is sufficient compact overhead clearance ({@code >= 0.90} blocks)
+	 * behind the currently grabbed ledge anchor to execute a {@code Climb-Up / Top-Out}.
+	 */
+	public static boolean hasClimbUpClearance(
+		BlockGetter level,
+		BlockPos.MutableBlockPos scratchPos,
+		double anchorX,
+		double ledgeTopY,
+		double anchorZ,
+		float faceNormalX,
+		float faceNormalZ
+	) {
+		if (level == null) {
+			return false;
+		}
+		float fnLenSq = faceNormalX * faceNormalX + faceNormalZ * faceNormalZ;
+		if (fnLenSq < 1.0e-4f) {
+			return true;
+		}
+		double invFn = 1.0 / Math.sqrt(fnLenSq);
+		double fnX = faceNormalX * invFn;
+		double fnZ = faceNormalZ * invFn;
+		double inwardX = -fnX;
+		double inwardZ = -fnZ;
+		double wallRightX = fnZ;
+		double wallRightZ = -fnX;
+		return hasClearance(
+			level,
+			scratchPos,
+			anchorX + inwardX * 0.18,
+			ledgeTopY,
+			anchorZ + inwardZ * 0.18,
+			wallRightX,
+			wallRightZ,
+			REQUIRED_COMPACT_CLEARANCE
+		);
 	}
 
 	/**
@@ -763,7 +896,7 @@ public final class LedgeProbe {
 		double minY,
 		double ledgeTopY
 	) {
-		return VoxelColumnProbe.isSolidSurfaceAt(level, pos, wx, wz, minY, ledgeTopY);
+		return VoxelColumnProbe.isPointSolidAt(level, pos, wx, ledgeTopY - 0.12, wz);
 	}
 
 	private static double sampleLedgeTopY(
@@ -774,7 +907,7 @@ public final class LedgeProbe {
 		double wz,
 		double searchCeilingY
 	) {
-		return VoxelColumnProbe.sampleColumnTopY(level, pos, wx, minY, wz, searchCeilingY);
+		return VoxelColumnProbe.sampleGrabableTopYThinAware(level, pos, wx, minY, wz, searchCeilingY, REQUIRED_HANDHOLD_CLEARANCE);
 	}
 
 	private static boolean hasClearance(

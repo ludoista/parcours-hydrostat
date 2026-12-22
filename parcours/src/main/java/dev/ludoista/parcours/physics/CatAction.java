@@ -16,9 +16,14 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class CatAction {
 	public static final int CAT_RELEASE_COOLDOWN_TICKS = 6;
+	public static final int CAT_DROP_RELEASE_COOLDOWN_TICKS = 4;
 	public static final int CAT_TO_CAT_COOLDOWN_TICKS = 4;
+	public static final int CAT_DYNO_COOLDOWN_TICKS = 5;
 	public static final int CAT_TO_CAT_SAME_WALL_IGNORE_TICKS = 8;
 	public static final int CLIMB_UP_MAX_TICKS = 6;
+	public static final int CLIMB_RESULT_NONE = 0;
+	public static final int CLIMB_RESULT_CLIMB = 1;
+	public static final int CLIMB_RESULT_DYNO = 2;
 	public static final int OUTER_CORNER_TURN_TICKS = 5;
 	public static final int INNER_CORNER_TURN_TICKS = 4;
 	/** Dot product threshold between look direction and {@code -faceNormal} separating Climb-Up (>= 0.25) from Cat-to-Cat (< 0.25). */
@@ -137,11 +142,16 @@ public final class CatAction {
 
 		resetCatTransientState(state);
 		state.catState = CatState.HANGING;
+		state.dive.clearCommitment();
 		state.catRequireSpaceRelease = true;
 		state.catIgnoreWallTicks = 0;
 		state.wallKickCount = 0;
 		state.lastWallKickNormalX = 0.0f;
 		state.lastWallKickNormalZ = 0.0f;
+		if (state.wallRun.active) {
+			WallRunAction.stopWallRun(player, state);
+		}
+		state.wallRun.resetAirborneHistory();
 		state.ledgeAnchorX = res.anchorX;
 		state.ledgeAnchorY = res.anchorY;
 		state.ledgeAnchorZ = res.anchorZ;
@@ -175,6 +185,70 @@ public final class CatAction {
 		state.syncDirty = true;
 
 		player.setDeltaMovement(0.0, 0.0, 0.0);
+		player.resetFallDistance();
+		return true;
+	}
+
+	/**
+	 * Pure deterministic upward velocity for a vertical Wall-Run / Dyno hop from {@link CatState#HANGING}
+	 * when overhead clearance above the grabbed slab/crevice is insufficient for a {@code Climb-Up}.
+	 */
+	public static double computeWallDynoVy(float flow) {
+		float clampedFlow = Mth.clamp(flow, 0.0f, 1.0f);
+		return 0.46 + 0.04 * clampedFlow;
+	}
+
+	/**
+	 * Starts a rapid Climb-Up / Top-Out when overhead clearance is sufficient ({@code >= 0.90} blocks),
+	 * or falls back to a vertical Wall-Run / Dyno hop along the wall when hanging on a slab/crevice
+	 * beneath an overhanging wall.
+	 *
+	 * @return {@link #CLIMB_RESULT_CLIMB}, {@link #CLIMB_RESULT_DYNO}, or {@link #CLIMB_RESULT_NONE}
+	 */
+	public static int tryClimbUpOrDyno(Player player, ParkourState state, boolean holdingForward) {
+		if (state.catState != CatState.HANGING || FlowMotor.isBypassed(player)) {
+			return CLIMB_RESULT_NONE;
+		}
+		if (LedgeProbe.hasClimbUpClearance(
+			player.level(),
+			state.ledgeProbeResult.scratchPos,
+			state.ledgeAnchorX,
+			state.ledgeTopY,
+			state.ledgeAnchorZ,
+			state.catWallNormalX,
+			state.catWallNormalZ
+		)) {
+			return startClimbUp(player, state, holdingForward) ? CLIMB_RESULT_CLIMB : CLIMB_RESULT_NONE;
+		}
+		return performWallDyno(player, state) ? CLIMB_RESULT_DYNO : CLIMB_RESULT_NONE;
+	}
+
+	/**
+	 * Executes a vertical Wall-Run / Dyno hop straight up along the grabbed wall when overhead clearance
+	 * prevents a Climb-Up (e.g. slab slit in a wall). Keeps horizontal push at zero so the player can either
+	 * catch a higher ledge/slab or drop straight back onto the original hold without flying backward.
+	 */
+	public static boolean performWallDyno(Player player, ParkourState state) {
+		if (state.catState != CatState.HANGING || FlowMotor.isBypassed(player)) {
+			return false;
+		}
+		resetCatTransientState(state);
+		state.catState = CatState.NONE;
+		state.catCooldownTicks = CAT_DYNO_COOLDOWN_TICKS;
+		state.catIgnoreWallTicks = 0;
+		state.wallKickCount = 0;
+		state.lastWallKickNormalX = 0.0f;
+		state.lastWallKickNormalZ = 0.0f;
+		if (state.wallRun.active) {
+			WallRunAction.stopWallRun(player, state);
+		}
+		state.wallRun.resetAirborneHistory();
+
+		state.suppressJumpTicks = 2;
+		state.moveValidationGraceTicks = Math.max(state.moveValidationGraceTicks, 16);
+		state.syncDirty = true;
+
+		player.setDeltaMovement(0.0, computeWallDynoVy(state.flow), 0.0);
 		player.resetFallDistance();
 		return true;
 	}
@@ -237,6 +311,10 @@ public final class CatAction {
 		state.wallKickCount = 0;
 		state.lastWallKickNormalX = 0.0f;
 		state.lastWallKickNormalZ = 0.0f;
+		if (state.wallRun.active) {
+			WallRunAction.stopWallRun(player, state);
+		}
+		state.wallRun.resetAirborneHistory();
 
 		state.flow = Math.min(1.0f, state.flow + CAT_TO_CAT_FLOW_BONUS);
 		state.suppressJumpTicks = 2;
@@ -257,11 +335,14 @@ public final class CatAction {
 		}
 		resetCatTransientState(state);
 		state.catState = CatState.NONE;
-		state.catCooldownTicks = CAT_RELEASE_COOLDOWN_TICKS;
+		state.catCooldownTicks = pushAwayFromWall ? CAT_RELEASE_COOLDOWN_TICKS : CAT_DROP_RELEASE_COOLDOWN_TICKS;
 		state.syncDirty = true;
 
 		if (pushAwayFromWall) {
 			player.setDeltaMovement(state.catWallNormalX * 0.10, -0.04, state.catWallNormalZ * 0.10);
+		} else {
+			// Vertical drop tight against the wall so catching a lower slab/ledge is effortless
+			player.setDeltaMovement(0.0, -0.06, 0.0);
 		}
 	}
 
@@ -552,7 +633,17 @@ public final class CatAction {
 					state.preLandingHorizSpeed = 0.29;
 				} else {
 					Vec3 vel = player.getDeltaMovement();
-					player.setDeltaMovement(vel.x * 0.5, Math.min(vel.y, 0.0), vel.z * 0.5);
+					double toAnchorN = (state.ledgeAnchorX - player.getX()) * inwardX
+						+ (state.ledgeAnchorZ - player.getZ()) * inwardZ;
+					double nVel = Mth.clamp(toAnchorN * 0.42, -0.16, 0.16);
+					double tanX = -inwardZ;
+					double tanZ = inwardX;
+					double tVel = (vel.x * tanX + vel.z * tanZ) * 0.35;
+					player.setDeltaMovement(
+						inwardX * nVel + tanX * tVel,
+						Math.min(vel.y, 0.0),
+						inwardZ * nVel + tanZ * tVel
+					);
 				}
 
 				player.resetFallDistance();
@@ -570,6 +661,9 @@ public final class CatAction {
 		state.catElasticDropOffset = 0.0f;
 		state.catElasticTicks = 0;
 		state.catRequireSpaceRelease = false;
+		state.catRequireBackwardRelease = false;
+		state.sneakDropArmedTicks = 0;
+		state.sneakDropWindowTicks = 0;
 		state.catTraverseInput = 0.0f;
 		state.catTraverseSpeed = 0.0f;
 		state.lastSentTraverseInput = 0.0f;

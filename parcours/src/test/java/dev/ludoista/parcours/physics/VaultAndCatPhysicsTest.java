@@ -282,4 +282,51 @@ class VaultAndCatPhysicsTest {
 		assertTrue(kickVel[0] > 0.20, "Wall Kick must always push outward along wallNormal");
 		assertTrue(kickVel[1] >= 0.44 && kickVel[1] <= 0.50, "Wall Kick vertical pop must be calibrated (0.44..0.50)");
 	}
+
+	@Test
+	void slabSlitTraverseUnderWallAndVerticalDynoCalibration() {
+		// Wall at z >= 1.0 (normal 0, -1) with a 0.5-block slab slit (top at y = 2.5, upper wall starts at y = 3.0)
+		// for x in [0.0, 4.0], and a solid full wall closing the slit for x > 4.0
+		LedgeProbe.TraverseVolumeSampler slabSlitWall = new LedgeProbe.TraverseVolumeSampler() {
+			@Override
+			public double sampleLedgeTopY(double wx, double minY, double wz, double maxY) {
+				if (wz >= 1.0 && wx >= 0.0 && wx <= 4.0 && 2.5 >= minY && 2.5 <= maxY) {
+					return 2.5;
+				}
+				return Double.NaN;
+			}
+
+			@Override
+			public boolean isVerticalBandClear(double wx, double bandMinY, double bandMaxY, double wz) {
+				if (wz >= 1.0) {
+					if (wx > 4.0) {
+						return false; // solid wall blocks slit beyond x = 4.0
+					}
+					// Lower slab [2.0, 2.5] + upper wall [3.0, 6.0] leaving a 0.5-block handhold gap [2.5, 3.0]
+					boolean hitsLower = bandMaxY > 2.0 && bandMinY < 2.5;
+					boolean hitsUpper = bandMaxY > 3.0 && bandMinY < 6.0;
+					return !hitsLower && !hitsUpper;
+				}
+				return true; // open air in front of wall (z < 1.0)
+			}
+		};
+
+		// Lateral shimmy inside the 0.5-block slab slit succeeds
+		double nextY = LedgeProbe.probeTraverseStep(
+			slabSlitWall, 1.5, 2.5, 1.04, 1.5, 0.64, 0.0f, -1.0f, 0.10
+		);
+		assertEquals(2.5, nextY, 1.0e-5, "Traversing along a 0.5-block slab slit under a wall must succeed");
+
+		// Traversing into the closed solid wall at x > 4.0 (moving in +X => signedStepDist < 0 since wallRight = (-1, 0))
+		double blockedY = LedgeProbe.probeTraverseStep(
+			slabSlitWall, 3.85, 2.5, 1.04, 3.85, 0.64, 0.0f, -1.0f, -0.10
+		);
+		assertTrue(Double.isNaN(blockedY), "Traversing into a closed wall section must stop cleanly");
+
+		// Vertical Wall-Run / Dyno vy calibration
+		assertEquals(0.46, CatAction.computeWallDynoVy(0.0f), 1.0e-5);
+		assertEquals(0.50, CatAction.computeWallDynoVy(1.0f), 1.0e-5);
+		assertEquals(0.46, CatAction.computeWallDynoVy(-0.5f), 1.0e-5);
+		assertEquals(0.50, CatAction.computeWallDynoVy(2.0f), 1.0e-5);
+	}
 }

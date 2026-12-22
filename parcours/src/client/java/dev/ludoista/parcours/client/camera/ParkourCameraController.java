@@ -23,6 +23,8 @@ public final class ParkourCameraController {
 	public static float vaultRollDegrees = DEFAULT_VAULT_ROLL_DEGREES;
 	/** Configurable maximum progressive FOV boost at flow == 1.0 (8% -> ~+5.5 to +7 deg). */
 	public static float flowFovBoostScale = 0.08f;
+	/** Optional full 0 -> 360 deg quintic first-person pitch roll (default false = comfortable shoulder dive). */
+	public static boolean fullFirstPersonRoll = false;
 
 	private static long lastFrameNanos;
 
@@ -52,6 +54,28 @@ public final class ParkourCameraController {
 	private static float catLeanOutTargetZ;
 	private static float catLeanOutX;
 	private static float catLeanOutZ;
+
+	// Subtle continuous Slide camera tilt (~4 deg * -tuckSide roll + light pitch)
+	private static float slideRollTargetDeg;
+	private static float slidePitchTargetDeg;
+	private static float slideRollDeg;
+	private static float slidePitchDeg;
+
+	// Centrifugal Pole Spin roll (up to ±10 deg away from pole axis) & Ceiling Grip rhythmic micro-sway
+	private static float poleSpinRollTargetDeg;
+	private static float poleSpinRollDeg;
+	private static float ceilingSwayActivity;
+	private static float ceilingSwayPhase;
+	private static float ceilingSwayTargetAct;
+
+	// Horizontal Wall-Run camera tilt (~10 deg roll tilting away from the wall face)
+	private static float wallRunRollTargetDeg;
+	private static float wallRunRollDeg;
+
+	// Optional full 360-degree first-person Parkour Roll timer (0..0.48s)
+	private static final float FULL_ROLL_DURATION_SEC = 0.48f;
+	private static boolean fullRollActive;
+	private static float fullRollElapsed;
 
 	private ParkourCameraController() {
 	}
@@ -176,6 +200,19 @@ public final class ParkourCameraController {
 	}
 
 	/**
+	 * Called on vertical Wall-Run / Dyno hop from Cat Hang: crisp upward pitch lift, zero lateral roll.
+	 */
+	public static void onCatDyno() {
+		rollSpring.clearTarget();
+		yawSpring.clearTarget();
+		kongReliefPending = false;
+		pitchSpring.setTarget(-2.2f, 0.10f);
+		catTraverseSpeed = 0.0f;
+		catLeanOutTargetX = 0.0f;
+		catLeanOutTargetZ = 0.0f;
+	}
+
+	/**
 	 * Called on Cat-to-Cat wall kick-off: subtle upward pitch lift + brief FOV pulse, zero lateral roll.
 	 */
 	public static void onCatToCat() {
@@ -200,13 +237,182 @@ public final class ParkourCameraController {
 	}
 
 	/**
-	 * Called when {@code Entity#collide} steps the local player upward onto an obstacle or ledge.
+	 * Updates subtle continuous first-person camera feedback during a Slide (~4 deg roll + light pitch).
 	 */
-	public static void onStepUp(float stepDeltaY) {
-		if (!Float.isFinite(stepDeltaY) || stepDeltaY <= 0.05f) {
+	public static void onSlideState(boolean active, int tuckSide, float slopePitchRad) {
+		if (!active) {
+			slideRollTargetDeg = 0.0f;
+			slidePitchTargetDeg = 0.0f;
 			return;
 		}
-		float absorb = Mth.clamp(stepDeltaY * 0.55f, 0.0f, 0.85f);
+		float side = tuckSide < 0 ? -1.0f : 1.0f;
+		slideRollTargetDeg = -side * 4.0f * rollScale();
+		float slopeDeg = Float.isFinite(slopePitchRad) ? (slopePitchRad * Mth.RAD_TO_DEG) : 0.0f;
+		slidePitchTargetDeg = Mth.clamp(-1.6f + slopeDeg * 0.10f, -2.5f, 3.0f);
+	}
+
+	/**
+	 * Updates smooth centrifugal first-person camera roll (up to {@code ±10°} leaning away from the pole axis)
+	 * proportional to signed angular velocity {@code omegaRadPerTick} during {@code POLE_SPIN}.
+	 */
+	public static void onPoleSpinState(boolean active, float omegaRadPerTick) {
+		if (!active || !Float.isFinite(omegaRadPerTick)) {
+			poleSpinRollTargetDeg = 0.0f;
+			return;
+		}
+		float norm = Mth.clamp(omegaRadPerTick / 0.55f, -1.0f, 1.0f);
+		poleSpinRollTargetDeg = norm * 10.0f * rollScale();
+	}
+
+	/**
+	 * Crisp subtle pitch/FOV feedback when ejecting tangentially from {@code POLE_SPIN} or jumping from {@code POLE_HOLD}.
+	 */
+	public static void onPoleEject(boolean fromSpin) {
+		poleSpinRollTargetDeg = 0.0f;
+		kongReliefPending = false;
+		pitchSpring.setTarget(fromSpin ? -2.0f : -1.8f, 0.10f);
+		if (fromSpin) {
+			effortFovPulse = Math.max(effortFovPulse, 0.035f);
+		}
+	}
+
+	/**
+	 * Feeds live ceiling-grid traverse distance and speed for subtle rhythmic hand-swap micro-sway.
+	 */
+	public static void onCeilingGripState(boolean active, float traverseDistBlocks, float speedBps) {
+		if (!active || !Float.isFinite(traverseDistBlocks) || !Float.isFinite(speedBps)) {
+			ceilingSwayTargetAct = 0.0f;
+			return;
+		}
+		ceilingSwayTargetAct = Mth.clamp(speedBps / 3.1f, 0.0f, 1.0f);
+		ceilingSwayPhase = (traverseDistBlocks / 0.45f) * Mth.PI;
+	}
+
+	/**
+	 * Updates smooth first-person camera roll (~10.0 deg away from the wall) during Horizontal Wall-Run.
+	 */
+	public static void onWallRunState(boolean active, int wallSide) {
+		if (!active) {
+			wallRunRollTargetDeg = 0.0f;
+			return;
+		}
+		float side = wallSide < 0 ? -1.0f : 1.0f;
+		wallRunRollTargetDeg = -side * 10.0f * rollScale();
+	}
+
+	/**
+	 * Tactile vertical micro-pulse on {@code stepCompSpring} for each of the 3 Wall-Run strides (ticks 1, 5, 9).
+	 */
+	public static void onWallRunStep(int stepIndex) {
+		float pulse = stepIndex == 2 ? 0.045f : 0.038f;
+		stepCompSpring.value = Mth.clamp(stepCompSpring.value - pulse, -0.95f, 0.95f);
+		stepCompSpring.vel = 0.0f;
+	}
+
+	/**
+	 * Explosive Wall-Run Kick-Off feedback: clears wall roll and adds crisp upward pitch + subtle FOV surge.
+	 */
+	public static void onWallRunKickOff(int wallSide) {
+		wallRunRollTargetDeg = 0.0f;
+		float side = wallSide < 0 ? -1.0f : 1.0f;
+		kongReliefPending = false;
+		rollSpring.setTarget(-side * 5.0f * rollScale(), 0.11f);
+		pitchSpring.setTarget(-2.2f, 0.10f);
+		effortFovPulse = Math.max(effortFovPulse, 0.035f);
+	}
+
+	/**
+	 * Crisp subtle lift when performing a frontal Lache jump off {@code CEILING_GRIP}.
+	 */
+	public static void onCeilingLache() {
+		ceilingSwayTargetAct = 0.0f;
+		kongReliefPending = false;
+		pitchSpring.setTarget(-2.2f, 0.10f);
+		effortFovPulse = Math.max(effortFovPulse, 0.025f);
+	}
+
+	/**
+	 * Quick smooth first-person head duck when tucking through an {@code UNDER} aperture.
+	 */
+	public static void onUnderTriggered() {
+		kongReliefPending = false;
+		stepCompSpring.value = Mth.clamp(stepCompSpring.value - 0.14f, -0.95f, 0.95f);
+		stepCompSpring.vel = 0.0f;
+		pitchSpring.setTarget(3.5f, 0.12f);
+	}
+
+	/**
+	 * Tense horizontal dive camera feedback when threading a confined 1-block window ({@code DIVE_VAULT}).
+	 */
+	public static void onDiveVaultTriggered(int dominantSide) {
+		float side = dominantSide < 0 ? -1.0f : 1.0f;
+		kongReliefPending = false;
+		yawSpring.clearTarget();
+		stepCompSpring.value = Mth.clamp(stepCompSpring.value - 0.16f, -0.95f, 0.95f);
+		stepCompSpring.vel = 0.0f;
+		pitchSpring.setTarget(5.2f, 0.14f);
+		rollSpring.setTarget(-side * 3.5f * rollScale(), 0.14f);
+	}
+
+	/**
+	 * Heavy vertical & pitch compression when landing from a committed Dive-Vault without rolling ({@code Pitch-Debt Stumble}).
+	 */
+	public static void onDiveStumbleLanding() {
+		kongReliefPending = false;
+		stepCompSpring.value = Mth.clamp(stepCompSpring.value - 0.22f, -0.95f, 0.95f);
+		stepCompSpring.vel = 0.0f;
+		pitchSpring.setTarget(6.5f, 0.11f);
+	}
+
+	/**
+	 * Subtle kinetic camera punch when bursting through a wooden door/gate or shattering glass at high speed.
+	 */
+	public static void onImpactBreach(boolean isGlass) {
+		kongReliefPending = false;
+		if (isGlass) {
+			pitchSpring.setTarget(2.6f, 0.08f);
+			rollSpring.setTarget(1.8f * rollScale(), 0.07f);
+			effortFovPulse = Math.max(effortFovPulse, 0.030f);
+		} else {
+			pitchSpring.setTarget(1.6f, 0.07f);
+			effortFovPulse = Math.max(effortFovPulse, 0.018f);
+		}
+	}
+
+	/**
+	 * First-person Parkour Roll feedback: comfortable diagonal shoulder dive by default
+	 * ({@code pitch +22 deg}, {@code roll -side * 11 deg}), or full quintic {@code 0 -> 360 deg}
+	 * somersault when {@link #fullFirstPersonRoll} is {@code true}.
+	 */
+	public static void onRollTriggered(int side) {
+		float s = side < 0 ? -1.0f : 1.0f;
+		kongReliefPending = false;
+		yawSpring.clearTarget();
+		stepCompSpring.value = Mth.clamp(stepCompSpring.value - 0.18f, -0.95f, 0.95f);
+		stepCompSpring.vel = 0.0f;
+		if (fullFirstPersonRoll) {
+			fullRollActive = true;
+			fullRollElapsed = 0.0f;
+			rollSpring.setTarget(-s * 7.0f * rollScale(), 0.24f);
+			pitchSpring.clearTarget();
+		} else {
+			fullRollActive = false;
+			fullRollElapsed = 0.0f;
+			pitchSpring.setTarget(22.0f, 0.16f);
+			rollSpring.setTarget(-s * 11.0f * rollScale(), 0.18f);
+		}
+	}
+
+	/**
+	 * Called when {@code Entity#collide} steps the local player upward or when Slide ground-snap steps downward.
+	 * Accepts signed {@code stepDeltaY} clamped to {@code [-0.80, +1.60]} so descending stairs rides smoothly.
+	 */
+	public static void onStepUp(float stepDeltaY) {
+		if (!Float.isFinite(stepDeltaY) || Math.abs(stepDeltaY) <= 0.02f) {
+			return;
+		}
+		float clamped = Mth.clamp(stepDeltaY, -0.80f, 1.60f);
+		float absorb = clamped > 0.0f ? Mth.clamp(clamped * 0.55f, 0.0f, 0.85f) : clamped * 0.85f;
 		stepCompSpring.value = Mth.clamp(stepCompSpring.value - absorb, -0.95f, 0.95f);
 		stepCompSpring.vel = 0.0f;
 	}
@@ -280,6 +486,44 @@ public final class ParkourCameraController {
 		if (catLeanOutTargetZ == 0.0f && Math.abs(catLeanOutZ) < 1.0e-4f) {
 			catLeanOutZ = 0.0f;
 		}
+
+		// 8. Smooth Slide roll & pitch feedback
+		float slideRate = (Math.abs(slideRollTargetDeg) > 0.01f || Math.abs(slidePitchTargetDeg) > 0.01f) ? 16.0f : 12.0f;
+		float slideAlpha = 1.0f - (float) Math.exp(-slideRate * dt);
+		slideRollDeg += (slideRollTargetDeg - slideRollDeg) * slideAlpha;
+		slidePitchDeg += (slidePitchTargetDeg - slidePitchDeg) * slideAlpha;
+		if (slideRollTargetDeg == 0.0f && Math.abs(slideRollDeg) < 0.01f) {
+			slideRollDeg = 0.0f;
+		}
+		if (slidePitchTargetDeg == 0.0f && Math.abs(slidePitchDeg) < 0.01f) {
+			slidePitchDeg = 0.0f;
+		}
+
+		// 8b. Smooth Pole Spin centrifugal roll & Ceiling Grip hand-swap micro-sway
+		float poleRate = Math.abs(poleSpinRollTargetDeg) > 0.05f ? 14.0f : 10.0f;
+		poleSpinRollDeg += (poleSpinRollTargetDeg - poleSpinRollDeg) * (1.0f - (float) Math.exp(-poleRate * dt));
+		if (poleSpinRollTargetDeg == 0.0f && Math.abs(poleSpinRollDeg) < 0.01f) {
+			poleSpinRollDeg = 0.0f;
+		}
+		float ceilRate = ceilingSwayTargetAct > ceilingSwayActivity ? 14.0f : 10.0f;
+		ceilingSwayActivity += (ceilingSwayTargetAct - ceilingSwayActivity) * (1.0f - (float) Math.exp(-ceilRate * dt));
+		if (ceilingSwayTargetAct == 0.0f && ceilingSwayActivity < 0.004f) {
+			ceilingSwayActivity = 0.0f;
+		}
+		float wallRunRate = Math.abs(wallRunRollTargetDeg) > 0.05f ? 16.0f : 12.0f;
+		wallRunRollDeg += (wallRunRollTargetDeg - wallRunRollDeg) * (1.0f - (float) Math.exp(-wallRunRate * dt));
+		if (wallRunRollTargetDeg == 0.0f && Math.abs(wallRunRollDeg) < 0.01f) {
+			wallRunRollDeg = 0.0f;
+		}
+
+		// 9. Optional full 360-degree first-person roll timer
+		if (fullRollActive) {
+			fullRollElapsed += dt;
+			if (fullRollElapsed >= FULL_ROLL_DURATION_SEC) {
+				fullRollActive = false;
+				fullRollElapsed = 0.0f;
+			}
+		}
 	}
 
 	public static float getLeanOutOffsetX() {
@@ -294,18 +538,30 @@ public final class ParkourCameraController {
 		float traverseMicroBob = catTraverseActivity > 0.004f
 			? Math.abs(Mth.sin(catTraversePhase)) * 0.014f * catTraverseActivity
 			: 0.0f;
-		return stepCompSpring.value + traverseMicroBob;
+		float ceilingMicroBob = ceilingSwayActivity > 0.004f
+			? Math.abs(Mth.sin(ceilingSwayPhase)) * 0.016f * ceilingSwayActivity
+			: 0.0f;
+		return stepCompSpring.value + traverseMicroBob + ceilingMicroBob;
 	}
 
 	public static float getRollRadians() {
 		float traverseMicroRollDeg = catTraverseActivity > 0.004f
 			? Mth.sin(catTraversePhase) * 0.45f * catTraverseActivity
 			: 0.0f;
-		return (rollSpring.value + traverseMicroRollDeg) * Mth.DEG_TO_RAD;
+		float ceilingMicroRollDeg = ceilingSwayActivity > 0.004f
+			? Mth.sin(ceilingSwayPhase) * 0.65f * ceilingSwayActivity
+			: 0.0f;
+		return (rollSpring.value + traverseMicroRollDeg + ceilingMicroRollDeg + slideRollDeg + poleSpinRollDeg + wallRunRollDeg) * Mth.DEG_TO_RAD;
 	}
 
 	public static float getPitchRadians() {
-		return pitchSpring.value * Mth.DEG_TO_RAD;
+		float fullRollRad = 0.0f;
+		if (fullRollActive) {
+			float u = Mth.clamp(fullRollElapsed / FULL_ROLL_DURATION_SEC, 0.0f, 1.0f);
+			float quintic = u * u * u * (10.0f - 15.0f * u + 6.0f * u * u);
+			fullRollRad = quintic * Mth.TWO_PI;
+		}
+		return (pitchSpring.value + slidePitchDeg) * Mth.DEG_TO_RAD + fullRollRad;
 	}
 
 	public static float getYawRadians() {
@@ -320,7 +576,7 @@ public final class ParkourCameraController {
 		if ((flow <= 0.01f && effortFovPulse <= 1.0e-4f) || fovEffectScale <= 1.0e-4f) {
 			return vanillaModifier;
 		}
-		float boost = 1.0f + (Mth.clamp(flow, 0.0f, 1.0f) * flowFovBoostScale + effortFovPulse) * fovEffectScale;
+		float boost = 1.0f + (Mth.clamp(flow, 0.0f, 1.40f) * flowFovBoostScale + effortFovPulse) * fovEffectScale;
 		return vanillaModifier * boost;
 	}
 
@@ -339,6 +595,19 @@ public final class ParkourCameraController {
 		catLeanOutTargetZ = 0.0f;
 		catLeanOutX = 0.0f;
 		catLeanOutZ = 0.0f;
+		slideRollTargetDeg = 0.0f;
+		slidePitchTargetDeg = 0.0f;
+		slideRollDeg = 0.0f;
+		slidePitchDeg = 0.0f;
+		poleSpinRollTargetDeg = 0.0f;
+		poleSpinRollDeg = 0.0f;
+		ceilingSwayActivity = 0.0f;
+		ceilingSwayPhase = 0.0f;
+		ceilingSwayTargetAct = 0.0f;
+		wallRunRollTargetDeg = 0.0f;
+		wallRunRollDeg = 0.0f;
+		fullRollActive = false;
+		fullRollElapsed = 0.0f;
 	}
 
 	private static float rollScale() {

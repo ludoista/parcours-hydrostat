@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "#minecraft:bars",
+    "#minecraft:chains",
+    "#minecraft:fences",
+    "minecraft:end_rod"
+  ]
+}

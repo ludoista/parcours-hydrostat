@@ -1,6 +1,6 @@
 package dev.ludoista.parcours.mixin;
 
-import dev.ludoista.parcours.state.CatState;
+import dev.ludoista.parcours.physics.FlowMotor;
 import dev.ludoista.parcours.state.ParkourActor;
 import dev.ludoista.parcours.state.ParkourState;
 import net.minecraft.server.level.ServerPlayer;
@@ -63,8 +63,6 @@ public abstract class ServerMoveValidationMixin {
 	}
 
 	private static boolean isActiveMoveRelaxation(ParkourState state) {
-		return state.moveValidationGraceTicks > 0
-			|| state.vaultActiveTicks > 0
-			|| state.catState != CatState.NONE;
+		return FlowMotor.isMoveValidationRelaxed(state);
 	}
 }

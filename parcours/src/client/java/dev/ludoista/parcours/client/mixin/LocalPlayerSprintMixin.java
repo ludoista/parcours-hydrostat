@@ -1,6 +1,7 @@
 package dev.ludoista.parcours.client.mixin;
 
 import dev.ludoista.parcours.client.ParkourClientInputController;
+import dev.ludoista.parcours.client.compat.FlashbackParcoursCompat;
 import dev.ludoista.parcours.state.CatState;
 import dev.ludoista.parcours.state.ParkourActor;
 import dev.ludoista.parcours.state.ParkourState;
@@ -30,24 +31,71 @@ public abstract class LocalPlayerSprintMixin {
 	@Unique
 	private boolean parcours$wasJumpDown;
 
+	@Unique
+	private boolean parcours$wasShiftDown;
+
+	@Unique
+	private boolean parcours$lastJumpNow;
+
+	@Unique
+	private boolean parcours$lastJumpEdge;
+
+	@Inject(
+		method = "aiStep()V",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/ClientInput;tick()V", shift = At.Shift.AFTER)
+	)
+	private void parcours$afterInputTick(CallbackInfo ci) {
+		if (FlashbackParcoursCompat.isInReplay()) {
+			return;
+		}
+		LocalPlayer self = (LocalPlayer) (Object) this;
+		boolean jumpNow = this.input.keyPresses.jump();
+		boolean jumpEdge = jumpNow && !this.parcours$wasJumpDown;
+		this.parcours$wasJumpDown = jumpNow;
+		this.parcours$lastJumpNow = jumpNow;
+		this.parcours$lastJumpEdge = jumpEdge;
+
+		boolean shiftNow = this.input.keyPresses.shift();
+		boolean shiftEdge = shiftNow && !this.parcours$wasShiftDown;
+		this.parcours$wasShiftDown = shiftNow;
+
+		// Process Slide entry/exit immediately after input.tick() (BEFORE shouldStopRunSprinting at offset 487)
+		ParkourClientInputController.onAfterInputTickSlide(
+			self, this.input, ((ParkourActor) self).parcours$getState(), jumpEdge, shiftEdge
+		);
+	}
+
 	@Inject(
 		method = "aiStep()V",
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/AbstractClientPlayer;aiStep()V")
 	)
 	private void parcours$onBeforeSuperAiStep(CallbackInfo ci) {
+		if (FlashbackParcoursCompat.isInReplay()) {
+			return;
+		}
 		LocalPlayer self = (LocalPlayer) (Object) this;
-		boolean jumpNow = this.input.keyPresses.jump();
-		boolean jumpEdge = jumpNow && !this.parcours$wasJumpDown;
-		this.parcours$wasJumpDown = jumpNow;
 		ParkourClientInputController.onBeforeSuperAiStep(
-			self, this.input, ((ParkourActor) self).parcours$getState(), jumpNow, jumpEdge
+			self, this.input, ((ParkourActor) self).parcours$getState(), this.parcours$lastJumpNow, this.parcours$lastJumpEdge
 		);
 	}
 
 	@Inject(method = "aiStep()V", at = @At("TAIL"))
 	private void parcours$afterAiStep(CallbackInfo ci) {
+		if (FlashbackParcoursCompat.isInReplay()) {
+			return;
+		}
 		LocalPlayer self = (LocalPlayer) (Object) this;
 		ParkourClientInputController.onAfterAiStep(self, ((ParkourActor) self).parcours$getState());
+	}
+
+	@Inject(method = "isMovingSlowly()Z", at = @At("HEAD"), cancellable = true)
+	private void parcours$bypassSneakSlowdownDuringSlide(CallbackInfoReturnable<Boolean> cir) {
+		LocalPlayer self = (LocalPlayer) (Object) this;
+		ParkourState state = ((ParkourActor) self).parcours$getState();
+		if (state.slide.active || state.rollUnder.rollActive || state.rollUnder.underActive
+			|| state.dive.active || state.bar.isAnyActive()) {
+			cir.setReturnValue(false);
+		}
 	}
 
 	@Inject(method = "shouldStopRunSprinting()Z", at = @At("RETURN"), cancellable = true)
@@ -57,6 +105,12 @@ public abstract class LocalPlayerSprintMixin {
 		}
 		LocalPlayer self = (LocalPlayer) (Object) this;
 		ParkourState state = ((ParkourActor) self).parcours$getState();
+		if ((state.slide.active || state.rollUnder.rollActive || state.rollUnder.underActive
+			|| state.dive.active || state.bar.poleSpinActive || state.wallRun.active)
+			&& this.isSprintingPossible(self.getAbilities().flying)) {
+			cir.setReturnValue(false);
+			return;
+		}
 		if ((state.vaultActiveTicks > 0 || state.stepHeightTicks > 0 || state.catState == CatState.CLIMBING)
 			&& this.isSprintingPossible(self.getAbilities().flying)
 			&& this.input.hasForwardImpulse()) {

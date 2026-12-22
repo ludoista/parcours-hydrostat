@@ -1,6 +1,7 @@
 package dev.ludoista.parcours.client.mixin;
 
 import dev.ludoista.parcours.client.camera.ParkourCameraController;
+import dev.ludoista.parcours.client.compat.FlashbackParcoursCompat;
 import dev.ludoista.parcours.state.ParkourActor;
 import dev.ludoista.parcours.state.ParkourState;
 import net.minecraft.client.Minecraft;
@@ -18,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class AbstractClientPlayerFovMixin {
 	@Inject(method = "getFieldOfViewModifier(ZF)F", at = @At("RETURN"), cancellable = true)
 	private void parcours$applyFlowFov(boolean isFirstPerson, float fovEffectScale, CallbackInfoReturnable<Float> cir) {
-		if (Minecraft.getInstance().player != (Object) this) {
+		if (Minecraft.getInstance().player != (Object) this || FlashbackParcoursCompat.isInReplay()) {
 			return;
 		}
 		float baseFov = cir.getReturnValueF();

@@ -1,6 +1,7 @@
 package dev.ludoista.parcours.client.mixin;
 
 import dev.ludoista.parcours.client.camera.ParkourCameraController;
+import dev.ludoista.parcours.client.compat.FlashbackParcoursCompat;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;
@@ -64,6 +65,9 @@ public abstract class CameraRollMixin {
 
 	@Inject(method = "alignWithEntity(F)V", at = @At("TAIL"))
 	private void parcours$applyFirstPersonCameraEffects(float partialTick, CallbackInfo ci) {
+		if (FlashbackParcoursCompat.isInReplay()) {
+			return;
+		}
 		ParkourCameraController.updateFrame();
 
 		if (!this.minecraft.options.getCameraType().isFirstPerson()) {

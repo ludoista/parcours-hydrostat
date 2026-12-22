@@ -24,6 +24,21 @@ public record ParkourActionPayload(
 	public static final byte ACTION_CAT_TRAVERSE = 5;
 	public static final byte ACTION_CAT_TO_CAT = 6;
 	public static final byte ACTION_WALL_KICK = 7;
+	public static final byte ACTION_SLIDE_START = 8;
+	public static final byte ACTION_SLIDE_STOP = 9;
+	public static final byte ACTION_ROLL_ARM = 10;
+	public static final byte ACTION_UNDER_START = 11;
+	public static final byte ACTION_IMPACT_BREACH = 12;
+	public static final byte ACTION_BAR_POLE_GRAB = 13;
+	public static final byte ACTION_BAR_POLE_INPUT = 14;
+	public static final byte ACTION_BAR_POLE_EXIT = 15;
+	public static final byte ACTION_BAR_CEILING_GRAB = 16;
+	public static final byte ACTION_BAR_CEILING_INPUT = 17;
+	public static final byte ACTION_BAR_CEILING_EXIT = 18;
+	public static final byte ACTION_WALL_RUN_START = 19;
+	public static final byte ACTION_WALL_RUN_JUMP = 20;
+	public static final byte ACTION_WALL_RUN_STOP = 21;
+	public static final byte ACTION_DIVE_VAULT_START = 22;
 
 	public static final Type<ParkourActionPayload> TYPE = new Type<>(
 		Identifier.fromNamespaceAndPath(ParcoursMod.MOD_ID, "parkour_action")
