@@ -1,0 +1,85 @@
+plugins {
+	id 'net.neoforged.moddev'
+}
+
+configurations {
+	commonMainJava {
+		canBeResolved = true
+		canBeConsumed = false
+	}
+	commonMainResources {
+		canBeResolved = true
+		canBeConsumed = false
+	}
+	commonClientJava {
+		canBeResolved = true
+		canBeConsumed = false
+	}
+	commonClientResources {
+		canBeResolved = true
+		canBeConsumed = false
+	}
+}
+
+neoForge {
+	version = rootProject.neoforge_version
+
+	runs {
+		client {
+			client()
+		}
+		server {
+			server()
+		}
+	}
+
+	mods {
+		"hydrostat" {
+			sourceSet sourceSets.main
+		}
+	}
+}
+
+dependencies {
+	commonMainJava project(path: ':hydrostat-common', configuration: 'commonMainJava')
+	commonMainResources project(path: ':hydrostat-common', configuration: 'commonMainResources')
+	commonClientJava project(path: ':hydrostat-common', configuration: 'commonClientJava')
+	commonClientResources project(path: ':hydrostat-common', configuration: 'commonClientResources')
+
+	compileOnly("dev.isxander:yet-another-config-lib:${rootProject.yacl_neoforge_version}")
+	runtimeOnly("dev.isxander:yet-another-config-lib:${rootProject.yacl_neoforge_version}")
+	compileOnly("maven.modrinth:not-enough-animations:${rootProject.nea_version}") {
+		transitive = false
+	}
+}
+
+tasks.named('compileJava', JavaCompile) {
+	dependsOn(configurations.commonMainJava, configurations.commonClientJava)
+	source(configurations.commonMainJava)
+	source(configurations.commonClientJava)
+}
+
+tasks.named('processResources', ProcessResources) {
+	def modVersion = project.version
+	inputs.property 'version', modVersion
+	dependsOn(configurations.commonMainResources, configurations.commonClientResources)
+	from(configurations.commonMainResources)
+	from(configurations.commonClientResources)
+	filesMatching('META-INF/neoforge.mods.toml') {
+		expand 'version': modVersion
+	}
+}
+
+tasks.named('sourcesJar', Jar) {
+	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+	dependsOn(
+		configurations.commonMainJava,
+		configurations.commonMainResources,
+		configurations.commonClientJava,
+		configurations.commonClientResources
+	)
+	from(configurations.commonMainJava)
+	from(configurations.commonMainResources)
+	from(configurations.commonClientJava)
+	from(configurations.commonClientResources)
+}

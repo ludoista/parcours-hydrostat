@@ -1,15 +1,24 @@
 plugins {
 	id 'net.fabricmc.fabric-loom' version "${loom_version}" apply false
+	id 'net.neoforged.moddev' version "${moddev_version}" apply false
 }
 
 subprojects {
-	apply plugin: 'net.fabricmc.fabric-loom'
+	apply plugin: 'java-library'
 	apply plugin: 'maven-publish'
 
 	group = rootProject.property('maven_group')
 	version = rootProject.property('version')
 
 	repositories {
+		maven {
+			name = 'Fabric'
+			url = 'https://maven.fabricmc.net/'
+		}
+		maven {
+			name = 'NeoForge'
+			url = 'https://maven.neoforged.net/releases'
+		}
 		maven {
 			name = 'TerraformersMC'
 			url = 'https://maven.terraformersmc.com/'
@@ -35,30 +44,13 @@ subprojects {
 		}
 	}
 
-	loom {
-		splitEnvironmentSourceSets()
-	}
-
 	dependencies {
-		minecraft "com.mojang:minecraft:${rootProject.minecraft_version}"
-		implementation "net.fabricmc:fabric-loader:${rootProject.loader_version}"
-		implementation "net.fabricmc.fabric-api:fabric-api:${rootProject.fabric_api_version}"
-
 		testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
 		testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 	}
 
 	test {
 		useJUnitPlatform()
-	}
-
-	processResources {
-		def modVersion = project.version
-		inputs.property 'version', modVersion
-
-		filesMatching('fabric.mod.json') {
-			expand 'version': modVersion
-		}
 	}
 
 	tasks.withType(JavaCompile).configureEach {
@@ -74,8 +66,8 @@ subprojects {
 	}
 
 	def licenseFile = rootProject.layout.projectDirectory.file('LICENSE')
+	def projectName = project.name
 	jar {
-		def projectName = project.name
 		inputs.property 'projectName', projectName
 
 		from(licenseFile) {

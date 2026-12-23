@@ -1,0 +1,57 @@
+plugins {
+	id 'net.neoforged.moddev'
+}
+
+sourceSets {
+	client {
+		compileClasspath += sourceSets.main.output
+		runtimeClasspath += sourceSets.main.output
+	}
+	test {
+		compileClasspath += sourceSets.client.compileClasspath + sourceSets.client.output
+		runtimeClasspath += sourceSets.client.runtimeClasspath + sourceSets.client.output
+	}
+}
+
+neoForge {
+	neoFormVersion = rootProject.neo_form_version
+	addModdingDependenciesTo sourceSets.client
+}
+
+configurations {
+	commonMainJava {
+		canBeResolved = false
+		canBeConsumed = true
+	}
+	commonMainResources {
+		canBeResolved = false
+		canBeConsumed = true
+	}
+	commonClientJava {
+		canBeResolved = false
+		canBeConsumed = true
+	}
+	commonClientResources {
+		canBeResolved = false
+		canBeConsumed = true
+	}
+}
+
+artifacts {
+	commonMainJava file('src/main/java')
+	commonMainResources file('src/main/resources')
+	commonClientJava file('src/client/java')
+	commonClientResources file('src/client/resources')
+}
+
+dependencies {
+	api project(':hydrostat-common')
+	clientImplementation project(':hydrostat-common')
+	compileOnly "net.fabricmc:sponge-mixin:${rootProject.sponge_mixin_version}"
+	clientCompileOnly "net.fabricmc:sponge-mixin:${rootProject.sponge_mixin_version}"
+}
+
+tasks.named('sourcesJar', Jar) {
+	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+	from sourceSets.client.allSource
+}

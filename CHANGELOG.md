@@ -8,6 +8,25 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ---
 
+## [0.5.1-alpha.1] - 2026-12-22
+
+Primeira build **Alpha pública (MultiLoader: Fabric + NeoForge)** para **Minecraft 26.3**.
+
+### Adicionado
+* **Suporte MultiLoader (Fabric + NeoForge `26.3.0.119`):**
+  * Reestruturação do monorepo em 6 subprojetos (`:hydrostat-common`, `:hydrostat-fabric`, `:hydrostat-neoforge`, `:parcours-common`, `:parcours-fabric`, `:parcours-neoforge`) usando **Fabric Loom + NeoForge ModDevGradle**, com Vanilla Mixins unificados em `*-common` e 3 SPIs `ServiceLoader` (`HydrostatPlatform`, `ParcoursPlatform`, `ParcoursClientPlatform`).
+  * Integração completa no NeoForge: registro de payloads C2S/S2C (`RegisterPayloadHandlersEvent` + `RegisterClientPayloadHandlersEvent`), `GameRule<Boolean>` via `DeferredRegister` + `GameRuleChangedEvent`, tela de configuração YACL via `IConfigScreenFactory` e detecção antecipada de mods compatíveis via `LoadingModList` + `VersionRange`.
+  * Tags comuns `c:glass_blocks` e `c:glass_panes` em `ParcoursBlockTags` (sem dependência do Fabric API em `*-common`).
+* **Localização e Metadados de Release:**
+  * Adicionado `assets/parcours/lang/en_us.json` com nome e descrição da GameRule `parcours:open_with_impact`.
+  * Adicionados links oficiais (`contact` / `displayURL` / `issueTrackerURL`) nos manifests Fabric/NeoForge e `suggests` (`modmenu`, `yet_another_config_lib_v3`) no `hydrostat-fabric`.
+
+### Alterado / Removido
+* **Telemetria `F8` (`MovementAnalyzer`) restrita a ambiente de desenvolvimento:** o keybind `F8`, o tick listener e o HUD de telemetria agora só são registrados em ambiente dev (`FabricLoader#isDevelopmentEnvironment` / `!FMLEnvironment.isProduction()`), removendo completamente o `F8` das builds públicas de produção.
+* Dependência de `parcours` em `hydrostat` ajustada para `>=0.5.0` (Fabric) e `[0.5.0,)` (NeoForge).
+
+---
+
 ## [0.5.0] - 2026-12-22
 
 Ciclo completo de parkour avançado em 5 etapas + **Dive-Vault de Precisão**, compatibilidade nativa com **Flashback**, suíte de telemetria 3D (`F8`) e coreógrafos biomecânicos dedicados no `:hydrostat`.

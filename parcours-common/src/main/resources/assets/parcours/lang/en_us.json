@@ -1,0 +1,6 @@
+{
+  "gamerule.parcours.open_with_impact": "Kinetic Impact Breach",
+  "gamerule.parcours.open_with_impact.description": "Allows high-speed parkour momentum to burst open wooden doors/gates and temporarily shatter glass blocks/panes.",
+  "key.category.parcours.debug": "Parcours Debug",
+  "key.parcours.f8_analyzer": "Toggle F8 Telemetry Analyzer"
+}

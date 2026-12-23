@@ -1,0 +1,96 @@
+plugins {
+	id 'net.fabricmc.fabric-loom'
+}
+
+loom {
+	splitEnvironmentSourceSets()
+
+	mods {
+		"hydrostat" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+	}
+}
+
+configurations {
+	commonMainJava {
+		canBeResolved = true
+		canBeConsumed = false
+	}
+	commonMainResources {
+		canBeResolved = true
+		canBeConsumed = false
+	}
+	commonClientJava {
+		canBeResolved = true
+		canBeConsumed = false
+	}
+	commonClientResources {
+		canBeResolved = true
+		canBeConsumed = false
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${rootProject.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${rootProject.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${rootProject.fabric_api_version}"
+
+	commonMainJava project(path: ':hydrostat-common', configuration: 'commonMainJava')
+	commonMainResources project(path: ':hydrostat-common', configuration: 'commonMainResources')
+	commonClientJava project(path: ':hydrostat-common', configuration: 'commonClientJava')
+	commonClientResources project(path: ':hydrostat-common', configuration: 'commonClientResources')
+
+	clientCompileOnly "com.terraformersmc:modmenu:${rootProject.modmenu_version}"
+	clientRuntimeOnly "com.terraformersmc:modmenu:${rootProject.modmenu_version}"
+	clientCompileOnly("dev.isxander:yet-another-config-lib:${rootProject.yacl_fabric_version}") {
+		exclude group: 'net.fabricmc.fabric-api'
+	}
+	clientRuntimeOnly("dev.isxander:yet-another-config-lib:${rootProject.yacl_fabric_version}") {
+		exclude group: 'net.fabricmc.fabric-api'
+	}
+	clientCompileOnly "maven.modrinth:not-enough-animations:${rootProject.nea_version}"
+	if (providers.gradleProperty('withNea').isPresent()) {
+		clientRuntimeOnly "maven.modrinth:not-enough-animations:${rootProject.nea_version}"
+	}
+}
+
+tasks.named('compileJava', JavaCompile) {
+	dependsOn(configurations.commonMainJava)
+	source(configurations.commonMainJava)
+}
+
+tasks.named('processResources', ProcessResources) {
+	def modVersion = project.version
+	inputs.property 'version', modVersion
+	dependsOn(configurations.commonMainResources)
+	from(configurations.commonMainResources)
+	filesMatching('fabric.mod.json') {
+		expand 'version': modVersion
+	}
+}
+
+tasks.named('compileClientJava', JavaCompile) {
+	dependsOn(configurations.commonClientJava)
+	source(configurations.commonClientJava)
+}
+
+tasks.named('processClientResources', ProcessResources) {
+	dependsOn(configurations.commonClientResources)
+	from(configurations.commonClientResources)
+}
+
+tasks.named('sourcesJar', Jar) {
+	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+	dependsOn(
+		configurations.commonMainJava,
+		configurations.commonMainResources,
+		configurations.commonClientJava,
+		configurations.commonClientResources
+	)
+	from(configurations.commonMainJava)
+	from(configurations.commonMainResources)
+	from(configurations.commonClientJava)
+	from(configurations.commonClientResources)
+}

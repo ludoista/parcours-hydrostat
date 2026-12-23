@@ -4,12 +4,24 @@ pluginManagement {
 			name = 'Fabric'
 			url = 'https://maven.fabricmc.net/'
 		}
+		maven {
+			name = 'NeoForge'
+			url = 'https://maven.neoforged.net/releases'
+		}
 		mavenCentral()
 		gradlePluginPortal()
 	}
 }
 
+plugins {
+	id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
+
 rootProject.name = 'parcours-monorepo'
 
-include 'hydrostat'
-include 'parcours'
+include 'hydrostat-common'
+include 'hydrostat-fabric'
+include 'hydrostat-neoforge'
+include 'parcours-common'
+include 'parcours-fabric'
+include 'parcours-neoforge'

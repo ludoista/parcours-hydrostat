@@ -1,0 +1,46 @@
+{
+	"schemaVersion": 1,
+	"id": "hydrostat",
+	"version": "${version}",
+	"name": "Hydrostat",
+	"description": "Client-side post-pose procedural animation engine inspired by cephalopod muscular hydrostats.",
+	"authors": [
+		"Ludoista"
+	],
+	"contact": {
+		"homepage": "https://github.com/ludoista/Parcours",
+		"sources": "https://github.com/ludoista/Parcours",
+		"issues": "https://github.com/ludoista/Parcours/issues"
+	},
+	"license": "LGPL-3.0-only",
+	"icon": "assets/hydrostat/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"client": [
+			"dev.ludoista.hydrostat.fabric.client.HydrostatFabricClient"
+		],
+		"modmenu": [
+			"dev.ludoista.hydrostat.client.config.HydrostatModMenuIntegration"
+		]
+	},
+	"mixins": [
+		{
+			"config": "hydrostat.client.mixins.json",
+			"environment": "client"
+		},
+		{
+			"config": "hydrostat.compat.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*"
+	},
+	"suggests": {
+		"modmenu": "*",
+		"yet_another_config_lib_v3": ">=3.9.0"
+	}
+}

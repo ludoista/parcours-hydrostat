@@ -1,0 +1,40 @@
+{
+	"schemaVersion": 1,
+	"id": "parcours",
+	"version": "${version}",
+	"name": "Parcours",
+	"description": "Server-authoritative physical parkour built intrinsically upon the Hydrostat procedural animation engine.",
+	"authors": [
+		"Ludoista"
+	],
+	"contact": {
+		"homepage": "https://github.com/ludoista/Parcours",
+		"sources": "https://github.com/ludoista/Parcours",
+		"issues": "https://github.com/ludoista/Parcours/issues"
+	},
+	"license": "LGPL-3.0-only",
+	"icon": "assets/parcours/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"dev.ludoista.parcours.fabric.ParcoursFabricMod"
+		],
+		"client": [
+			"dev.ludoista.parcours.fabric.client.ParcoursFabricClient"
+		]
+	},
+	"mixins": [
+		"parcours.mixins.json",
+		{
+			"config": "parcours.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*",
+		"hydrostat": ">=0.5.0"
+	}
+}
