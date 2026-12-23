@@ -1,14 +1,14 @@
 modLoader="javafml"
 loaderVersion="[3,)"
 license="LGPL-3.0-only"
-issueTrackerURL="https://github.com/ludoista/Parcours/issues"
+issueTrackerURL="https://github.com/ludoista/parcours-hydrostat/issues"
 services=["dev.ludoista.hydrostat.client.platform.HydrostatPlatform"]
 
 [[mods]]
 modId="hydrostat"
 version="${version}"
 displayName="Hydrostat"
-displayURL="https://github.com/ludoista/Parcours"
+displayURL="https://github.com/ludoista/parcours-hydrostat"
 logoFile="assets/hydrostat/icon.png"
 authors="Ludoista"
 description="Client-side post-pose procedural animation engine inspired by cephalopod muscular hydrostats."

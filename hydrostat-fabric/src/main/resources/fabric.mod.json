@@ -8,9 +8,9 @@
 		"Ludoista"
 	],
 	"contact": {
-		"homepage": "https://github.com/ludoista/Parcours",
-		"sources": "https://github.com/ludoista/Parcours",
-		"issues": "https://github.com/ludoista/Parcours/issues"
+		"homepage": "https://github.com/ludoista/parcours-hydrostat",
+		"sources": "https://github.com/ludoista/parcours-hydrostat",
+		"issues": "https://github.com/ludoista/parcours-hydrostat/issues"
 	},
 	"license": "LGPL-3.0-only",
 	"icon": "assets/hydrostat/icon.png",
