@@ -7,7 +7,7 @@
 	"authors": [
 		"Ludoista"
 	],
-	"license": "All-Rights-Reserved",
+	"license": "LGPL-3.0-only",
 	"icon": "assets/parcours/icon.png",
 	"environment": "*",
 	"entrypoints": {

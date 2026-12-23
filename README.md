@@ -39,4 +39,4 @@ Os artefatos compilados são gerados em:
 * **[CHANGELOG.md](./CHANGELOG.md)** — Histórico detalhado de versões e lançamentos (`v0.0.0`–`v0.5.0`).
 * **[AGENTS.md](./AGENTS.md)** — Fonte única de verdade técnica, assinaturas reais do bytecode da `26.3` e invariantes inegociáveis.
 * **[docs/VISION.md](./docs/VISION.md)** — Pipeline arquitetural pós-pose, modelo `MuscleJoint`, ponte `Parcours -> Hydrostat` e roadmap `v0.0.0`–`v0.6.0+`.
-* **[LICENSE](./LICENSE)** — *All Rights Reserved — Non-Commercial Dependency & Modpack Exception*.
+* **[LICENSE](./LICENSE)** — *GNU Lesser General Public License v3.0 (`LGPL-3.0-only`)*.

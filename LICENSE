@@ -1,44 +1,9 @@
-ALL RIGHTS RESERVED — NON-COMMERCIAL DEPENDENCY & MODPACK EXCEPTION
+GNU Lesser General Public License v3.0 (LGPL-3.0-only)
 
-Copyright (c) 2026 Ludoista. All rights reserved.
+Copyright (c) 2026 Ludoista
 
-Except for the narrow non-commercial permissions expressly granted below, no
-rights or licenses—whether express, implied, or by estoppel—are granted under
-any copyright, patent, trademark, or other intellectual property right in this
-software ("Hydrostat" and "Parcours", including all source code, assets, build
-scripts, documentation, and compiled binaries).
+This project ("Hydrostat" and "Parcours") is licensed under the GNU Lesser General Public License v3.0 (LGPL-3.0-only), as published by the Free Software Foundation.
 
-1. PROHIBITED USES
+You should have received a copy of the GNU Lesser General Public License along with this software. If not, see <https://www.gnu.org/licenses/lgpl-3.0.html>.
 
-Without prior written permission from the copyright holder, you may NOT:
-  a) Copy, mirror, publish, or redistribute the source code, in whole or in
-     part;
-  b) Modify, decompile for redistribution, adapt, translate, fork, or create
-     derivative works based upon the source code or compiled binaries;
-  c) Sell, rent, lease, sublicense, gate behind paywalls/subscriptions, or
-     otherwise commercially monetize this software or any project, server, or
-     distribution that charges users for access to it.
-
-2. PERMITTED NON-COMMERCIAL EXCEPTIONS
-
-Subject to strict compliance with Section 1, the following uses are permitted
-royalty-free for non-commercial purposes only:
-  a) Dependency Usage: Third-party Minecraft mods and projects may depend upon
-     "Hydrostat" and call its public API (`dev.ludoista.hydrostat.api.*`) by
-     referencing the official, unmodified binary artifacts distributed by the
-     copyright holder, provided such mods/projects are not sold or commercially
-     monetized.
-  b) Free Modpack Inclusion: You may include the official, unmodified `.jar`
-     files of "Hydrostat" and/or "Parcours" in free-of-charge modpacks, provided
-     that clear attribution to Ludoista and a direct link to the official
-     project page are included in the modpack documentation or mod list.
-
-3. DISCLAIMER OF WARRANTY & LIMITATION OF LIABILITY
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDER "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO
-EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM,
-OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+SPDX-License-Identifier: LGPL-3.0-only
