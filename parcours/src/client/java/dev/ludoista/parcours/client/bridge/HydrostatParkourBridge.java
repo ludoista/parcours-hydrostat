@@ -4,15 +4,15 @@ import dev.ludoista.hydrostat.api.HydrostatApi;
 import dev.ludoista.hydrostat.api.HydrostatProvider;
 import dev.ludoista.parcours.client.camera.ParkourCameraController;
 import dev.ludoista.parcours.client.compat.FlashbackParcoursCompat;
-import dev.ludoista.parcours.impact.ImpactRuleSyncPayload;
-import dev.ludoista.parcours.impact.ParcoursGameRules;
+import dev.ludoista.parcours.network.ImpactRuleSyncPayload;
+import dev.ludoista.parcours.registry.ParcoursGameRules;
 import dev.ludoista.parcours.network.ParkourActionPayload;
 import dev.ludoista.parcours.network.ParkourManeuverSyncPayload;
 import dev.ludoista.parcours.network.ParkourStateSyncPayload;
-import dev.ludoista.parcours.physics.DiveVaultAction;
+import dev.ludoista.parcours.physics.vault.DiveVaultAction;
 import dev.ludoista.parcours.physics.FlowMotor;
-import dev.ludoista.parcours.physics.UnderAction;
-import dev.ludoista.parcours.physics.WallRunAction;
+import dev.ludoista.parcours.physics.ground.UnderAction;
+import dev.ludoista.parcours.physics.wall.WallRunAction;
 import dev.ludoista.parcours.state.CatState;
 import dev.ludoista.parcours.state.ParkourActor;
 import dev.ludoista.parcours.state.ParkourMode;
@@ -66,7 +66,7 @@ public final class HydrostatParkourBridge {
 		int id = player.getId();
 		api.submitFlowState(id, 0.0f, false);
 		clearWallHang(api, id);
-		clearVaultAnchor(api, id, state.handSide);
+		clearVaultAnchor(api, id, state.vault.handSide);
 		clearManeuver(api, id);
 		ParkourCameraController.onSlideState(false, 1, 0.0f);
 		ParkourCameraController.onPoleSpinState(false, 0.0f);
@@ -75,7 +75,7 @@ public final class HydrostatParkourBridge {
 		state.stepUpEventPending = false;
 		state.kongEffortEventPending = false;
 		state.kongPushOffEventPending = false;
-		state.wallKickEventPending = false;
+		state.wallKick.eventPending = false;
 		state.rollUnder.rollStartEventPending = false;
 		state.rollUnder.underStartEventPending = false;
 		state.dive.diveStartEventPending = false;
@@ -222,19 +222,19 @@ public final class HydrostatParkourBridge {
 			ParkourCameraController.onWallRunState(false, 1);
 		}
 
-		if (state.catState != CatState.NONE) {
-			float traverseSpeed = state.catState == CatState.HANGING ? state.catTraverseSpeed : 0.0f;
+		if (state.cat.state != CatState.NONE) {
+			float traverseSpeed = state.cat.state == CatState.HANGING ? state.cat.traverseSpeed : 0.0f;
 			submitWallHang(
-				api, id, state.catState.ordinal(), state.catImpactIntensity,
-				state.ledgeAnchorX, state.ledgeAnchorY, state.ledgeAnchorZ,
-				state.catWallNormalX, state.catWallNormalZ, traverseSpeed
+				api, id, state.cat.state.ordinal(), state.cat.impactIntensity,
+				state.cat.ledgeAnchorX, state.cat.ledgeAnchorY, state.cat.ledgeAnchorZ,
+				state.cat.wallNormalX, state.cat.wallNormalZ, traverseSpeed
 			);
 			clearVaultAnchor(api, id, 0);
 			ParkourCameraController.onCatTraverse(traverseSpeed);
 			ParkourCameraController.onCatHangCamera(
-				state.catState == CatState.HANGING,
-				state.catWallNormalX,
-				state.catWallNormalZ,
+				state.cat.state == CatState.HANGING,
+				state.cat.wallNormalX,
+				state.cat.wallNormalZ,
 				player.getYRot()
 			);
 
@@ -243,14 +243,14 @@ public final class HydrostatParkourBridge {
 			clearWallHang(api, id);
 			ParkourCameraController.onCatTraverse(0.0f);
 			ParkourCameraController.onCatHangCamera(false, 0.0f, 0.0f, 0.0f);
-			if (state.vaultActiveTicks > 0 && state.activeVaultType != VaultType.NONE) {
+			if (state.vault.vaultActiveTicks > 0 && state.vault.activeVaultType != VaultType.NONE) {
 				submitVaultAnchor(
-					api, id, state.handSide, state.anchorX, state.anchorY, state.anchorZ,
-					state.obstacleTopY, state.passThrough, state.activeVaultType.ordinal(),
-					state.faceNormalX, state.faceNormalZ
+					api, id, state.vault.handSide, state.vault.anchorX, state.vault.anchorY, state.vault.anchorZ,
+					state.vault.obstacleTopY, state.vault.passThrough, state.vault.activeVaultType.ordinal(),
+					state.vault.faceNormalX, state.vault.faceNormalZ
 				);
 			} else {
-				clearVaultAnchor(api, id, state.handSide);
+				clearVaultAnchor(api, id, state.vault.handSide);
 			}
 		}
 
@@ -265,12 +265,12 @@ public final class HydrostatParkourBridge {
 		int id = player.getId();
 		api.submitFlowState(id, state.flow, state.posture == Posture.COMPACT);
 		submitVaultAnchor(
-			api, id, state.handSide, state.anchorX, state.anchorY, state.anchorZ,
-			state.obstacleTopY, state.passThrough, state.activeVaultType.ordinal(),
-			state.faceNormalX, state.faceNormalZ
+			api, id, state.vault.handSide, state.vault.anchorX, state.vault.anchorY, state.vault.anchorZ,
+			state.vault.obstacleTopY, state.vault.passThrough, state.vault.activeVaultType.ordinal(),
+			state.vault.faceNormalX, state.vault.faceNormalZ
 		);
-		ParkourCameraController.onVaultTriggered(state.activeVaultType, state.handSide);
-		playVaultContactSound(player.level(), state.anchorX, state.anchorY, state.anchorZ);
+		ParkourCameraController.onVaultTriggered(state.vault.activeVaultType, state.vault.handSide);
+		playVaultContactSound(player.level(), state.vault.anchorX, state.vault.anchorY, state.vault.anchorZ);
 		FlashbackParcoursCompat.recordLocalStateImmediate(player, state, 0.0f, false);
 	}
 
@@ -282,9 +282,9 @@ public final class HydrostatParkourBridge {
 		int id = player.getId();
 		api.submitFlowState(id, state.flow, state.posture == Posture.COMPACT);
 		submitVaultAnchor(
-			api, id, state.handSide, state.anchorX, state.anchorY, state.anchorZ,
-			state.obstacleTopY, state.passThrough, state.activeVaultType.ordinal(),
-			state.faceNormalX, state.faceNormalZ
+			api, id, state.vault.handSide, state.vault.anchorX, state.vault.anchorY, state.vault.anchorZ,
+			state.vault.obstacleTopY, state.vault.passThrough, state.vault.activeVaultType.ordinal(),
+			state.vault.faceNormalX, state.vault.faceNormalZ
 		);
 		state.kongEffortEventPending = false;
 		ParkourCameraController.onKongEffortBoost();
@@ -297,15 +297,15 @@ public final class HydrostatParkourBridge {
 	public static void onLocalCatEngaged(LocalPlayer player, ParkourState state) {
 		HydrostatApi api = HydrostatProvider.get();
 		int id = player.getId();
-		float traverseSpeed = state.catState == CatState.HANGING ? state.catTraverseSpeed : 0.0f;
+		float traverseSpeed = state.cat.state == CatState.HANGING ? state.cat.traverseSpeed : 0.0f;
 		submitWallHang(
-			api, id, state.catState.ordinal(), state.catImpactIntensity,
-			state.ledgeAnchorX, state.ledgeAnchorY, state.ledgeAnchorZ,
-			state.catWallNormalX, state.catWallNormalZ, traverseSpeed
+			api, id, state.cat.state.ordinal(), state.cat.impactIntensity,
+			state.cat.ledgeAnchorX, state.cat.ledgeAnchorY, state.cat.ledgeAnchorZ,
+			state.cat.wallNormalX, state.cat.wallNormalZ, traverseSpeed
 		);
 		clearVaultAnchor(api, id, 0);
-		ParkourCameraController.onCatEngage(state.catImpactIntensity);
-		playCatContactSound(player.level(), state.ledgeAnchorX, state.ledgeAnchorY, state.ledgeAnchorZ, state.catImpactIntensity);
+		ParkourCameraController.onCatEngage(state.cat.impactIntensity);
+		playCatContactSound(player.level(), state.cat.ledgeAnchorX, state.cat.ledgeAnchorY, state.cat.ledgeAnchorZ, state.cat.impactIntensity);
 		FlashbackParcoursCompat.recordLocalStateImmediate(player, state, 0.0f, false);
 	}
 
@@ -317,13 +317,13 @@ public final class HydrostatParkourBridge {
 		int id = player.getId();
 		api.submitFlowState(id, state.flow, state.posture == Posture.COMPACT);
 		submitWallHang(
-			api, id, state.catState.ordinal(), 0.0f,
-			state.ledgeAnchorX, state.ledgeAnchorY, state.ledgeAnchorZ,
-			state.catWallNormalX, state.catWallNormalZ, 0.0f
+			api, id, state.cat.state.ordinal(), 0.0f,
+			state.cat.ledgeAnchorX, state.cat.ledgeAnchorY, state.cat.ledgeAnchorZ,
+			state.cat.wallNormalX, state.cat.wallNormalZ, 0.0f
 		);
 		clearVaultAnchor(api, id, 0);
 		ParkourCameraController.onCatClimbUp();
-		playVaultContactSound(player.level(), state.ledgeAnchorX, state.ledgeAnchorY, state.ledgeAnchorZ);
+		playVaultContactSound(player.level(), state.cat.ledgeAnchorX, state.cat.ledgeAnchorY, state.cat.ledgeAnchorZ);
 		FlashbackParcoursCompat.recordLocalStateImmediate(player, state, 0.0f, false);
 	}
 
@@ -335,7 +335,7 @@ public final class HydrostatParkourBridge {
 		api.submitFlowState(player.getId(), state.flow, state.posture == Posture.COMPACT);
 		clearWallHang(api, player.getId());
 		ParkourCameraController.onCatDyno();
-		playWallKickSound(player.level(), state.ledgeAnchorX, state.ledgeAnchorY - 1.0, state.ledgeAnchorZ);
+		playWallKickSound(player.level(), state.cat.ledgeAnchorX, state.cat.ledgeAnchorY - 1.0, state.cat.ledgeAnchorZ);
 		FlashbackParcoursCompat.recordLocalStateImmediate(player, state, 0.0f, false);
 	}
 
@@ -347,7 +347,7 @@ public final class HydrostatParkourBridge {
 		api.submitFlowState(player.getId(), state.flow, state.posture == Posture.COMPACT);
 		clearWallHang(api, player.getId());
 		ParkourCameraController.onCatToCat();
-		playWallKickSound(player.level(), state.ledgeAnchorX, state.ledgeAnchorY - 1.0, state.ledgeAnchorZ);
+		playWallKickSound(player.level(), state.cat.ledgeAnchorX, state.cat.ledgeAnchorY - 1.0, state.cat.ledgeAnchorZ);
 		FlashbackParcoursCompat.recordLocalStateImmediate(player, state, 0.0f, false);
 	}
 
@@ -467,10 +467,10 @@ public final class HydrostatParkourBridge {
 		HydrostatApi api = HydrostatProvider.get();
 		int id = player.getId();
 		api.submitFlowState(id, state.flow, state.posture == Posture.COMPACT);
-		api.submitWallKick(id, state.lastWallKickNormalX, state.lastWallKickNormalZ, state.wallKickLegSide);
-		state.wallKickEventPending = false;
-		ParkourCameraController.onWallKick(state.wallKickLegSide);
-		playWallKickSound(player.level(), state.wallKickContactX, state.wallKickContactY, state.wallKickContactZ);
+		api.submitWallKick(id, state.wallKick.lastNormalX, state.wallKick.lastNormalZ, state.wallKick.legSide);
+		state.wallKick.eventPending = false;
+		ParkourCameraController.onWallKick(state.wallKick.legSide);
+		playWallKickSound(player.level(), state.wallKick.contactX, state.wallKick.contactY, state.wallKick.contactZ);
 		FlashbackParcoursCompat.recordLocalStateImmediate(player, state, 0.0f, true);
 	}
 
@@ -494,12 +494,12 @@ public final class HydrostatParkourBridge {
 		HydrostatApi api = HydrostatProvider.get();
 		int id = player.getId();
 		state.wallRun.kickOffEventPending = false;
-		state.wallKickEventPending = false;
+		state.wallKick.eventPending = false;
 		api.submitFlowState(id, state.flow, state.posture == Posture.COMPACT);
 		clearManeuver(api, id);
-		api.submitWallKick(id, state.lastWallKickNormalX, state.lastWallKickNormalZ, state.wallKickLegSide);
+		api.submitWallKick(id, state.wallKick.lastNormalX, state.wallKick.lastNormalZ, state.wallKick.legSide);
 		ParkourCameraController.onWallRunKickOff(state.wallRun.wallSide);
-		playWallKickSound(player.level(), state.wallKickContactX, state.wallKickContactY, state.wallKickContactZ);
+		playWallKickSound(player.level(), state.wallKick.contactX, state.wallKick.contactY, state.wallKick.contactZ);
 		FlashbackParcoursCompat.recordLocalManeuverImmediate(player, state);
 		FlashbackParcoursCompat.recordLocalStateImmediate(player, state, 0.0f, true);
 	}
@@ -529,51 +529,51 @@ public final class HydrostatParkourBridge {
 			return;
 		}
 		ParkourState state = ((ParkourActor) remotePlayer).parcours$getState();
-		boolean wasVaulting = state.vaultActiveTicks > 0;
-		CatState prevCat = state.catState;
+		boolean wasVaulting = state.vault.vaultActiveTicks > 0;
+		CatState prevCat = state.cat.state;
 		state.flow = p.flow();
 		Posture newPosture = p.compact() ? Posture.COMPACT : Posture.STANDING;
 		if (state.posture != newPosture) {
 			state.posture = newPosture;
 			remotePlayer.refreshDimensions();
 		}
-		state.catState = syncedCat;
-		state.catImpactIntensity = p.catImpactIntensity();
-		state.catTraverseSpeed = syncedCat == CatState.HANGING ? p.catTraverseSpeed() : 0.0f;
-		state.catTraverseDistance = syncedCat == CatState.HANGING ? p.catTraverseDistance() : 0.0f;
+		state.cat.state = syncedCat;
+		state.cat.impactIntensity = p.catImpactIntensity();
+		state.cat.traverseSpeed = syncedCat == CatState.HANGING ? p.catTraverseSpeed() : 0.0f;
+		state.cat.traverseDistance = syncedCat == CatState.HANGING ? p.catTraverseDistance() : 0.0f;
 		if (syncedCat != CatState.NONE) {
-			state.ledgeAnchorX = p.anchorX();
-			state.ledgeAnchorY = p.anchorY();
-			state.ledgeAnchorZ = p.anchorZ();
-			state.ledgeTopY = p.obstacleTopY();
-			state.catWallNormalX = p.faceNormalX();
-			state.catWallNormalZ = p.faceNormalZ();
-			state.vaultActiveTicks = 0;
-			state.activeVaultType = VaultType.NONE;
+			state.cat.ledgeAnchorX = p.anchorX();
+			state.cat.ledgeAnchorY = p.anchorY();
+			state.cat.ledgeAnchorZ = p.anchorZ();
+			state.cat.ledgeTopY = p.obstacleTopY();
+			state.cat.wallNormalX = p.faceNormalX();
+			state.cat.wallNormalZ = p.faceNormalZ();
+			state.vault.vaultActiveTicks = 0;
+			state.vault.activeVaultType = VaultType.NONE;
 			if (syncedCat == CatState.HANGING && prevCat != CatState.HANGING) {
-				state.catLastSoundDistance = p.catTraverseDistance();
+				state.cat.lastSoundDistance = p.catTraverseDistance();
 				playCatContactSound(level, p.anchorX(), p.anchorY(), p.anchorZ(), p.catImpactIntensity());
 			} else if (syncedCat == CatState.HANGING
 				&& Math.abs(p.catTraverseSpeed()) > 0.20f
-				&& p.catTraverseDistance() - state.catLastSoundDistance >= TRAVERSE_SOUND_STRIDE_BLOCKS) {
-				state.catLastSoundDistance = p.catTraverseDistance();
-				state.catTraverseSoundAlt = !state.catTraverseSoundAlt;
-				playCatTraverseStepSound(level, p.anchorX(), p.anchorY(), p.anchorZ(), state.catTraverseSoundAlt);
+				&& p.catTraverseDistance() - state.cat.lastSoundDistance >= TRAVERSE_SOUND_STRIDE_BLOCKS) {
+				state.cat.lastSoundDistance = p.catTraverseDistance();
+				state.cat.traverseSoundAlt = !state.cat.traverseSoundAlt;
+				playCatTraverseStepSound(level, p.anchorX(), p.anchorY(), p.anchorZ(), state.cat.traverseSoundAlt);
 			}
 		} else {
-			state.vaultActiveTicks = p.vaultActive() ? 7 : 0;
-			state.activeVaultType = p.vaultActive() ? syncedType : VaultType.NONE;
+			state.vault.vaultActiveTicks = p.vaultActive() ? 7 : 0;
+			state.vault.activeVaultType = p.vaultActive() ? syncedType : VaultType.NONE;
 			if (p.vaultActive() && syncedType != VaultType.NONE) {
-				state.lastVaultType = syncedType;
+				state.vault.lastVaultType = syncedType;
 			}
-			state.handSide = p.handSide();
-			state.anchorX = p.anchorX();
-			state.anchorY = p.anchorY();
-			state.anchorZ = p.anchorZ();
-			state.obstacleTopY = p.obstacleTopY();
-			state.passThrough = p.passThrough();
-			state.faceNormalX = p.faceNormalX();
-			state.faceNormalZ = p.faceNormalZ();
+			state.vault.handSide = p.handSide();
+			state.vault.anchorX = p.anchorX();
+			state.vault.anchorY = p.anchorY();
+			state.vault.anchorZ = p.anchorZ();
+			state.vault.obstacleTopY = p.obstacleTopY();
+			state.vault.passThrough = p.passThrough();
+			state.vault.faceNormalX = p.faceNormalX();
+			state.vault.faceNormalZ = p.faceNormalZ();
 
 			if (p.vaultActive() && !wasVaulting) {
 				playVaultContactSound(level, p.anchorX(), p.anchorY(), p.anchorZ());
@@ -944,13 +944,13 @@ public final class HydrostatParkourBridge {
 	}
 
 	private static void tryPlayTraverseStrideSound(Level level, ParkourState state, float traverseSpeed) {
-		if (state.catState == CatState.HANGING
+		if (state.cat.state == CatState.HANGING
 			&& Math.abs(traverseSpeed) > 0.20f
-			&& state.catTraverseDistance - state.catLastSoundDistance >= TRAVERSE_SOUND_STRIDE_BLOCKS) {
-			state.catLastSoundDistance = state.catTraverseDistance;
-			state.catTraverseSoundAlt = !state.catTraverseSoundAlt;
+			&& state.cat.traverseDistance - state.cat.lastSoundDistance >= TRAVERSE_SOUND_STRIDE_BLOCKS) {
+			state.cat.lastSoundDistance = state.cat.traverseDistance;
+			state.cat.traverseSoundAlt = !state.cat.traverseSoundAlt;
 			playCatTraverseStepSound(
-				level, state.ledgeAnchorX, state.ledgeAnchorY, state.ledgeAnchorZ, state.catTraverseSoundAlt
+				level, state.cat.ledgeAnchorX, state.cat.ledgeAnchorY, state.cat.ledgeAnchorZ, state.cat.traverseSoundAlt
 			);
 		}
 	}

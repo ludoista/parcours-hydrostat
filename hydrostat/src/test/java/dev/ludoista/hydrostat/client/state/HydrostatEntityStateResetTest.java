@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.ludoista.hydrostat.client.config.HydrostatConfig;
-import dev.ludoista.hydrostat.client.physics.MuscleJoint;
+import dev.ludoista.hydrostat.client.physics.math.MuscleJoint;
 import java.lang.reflect.Field;
 import java.util.Collections;
 import java.util.IdentityHashMap;

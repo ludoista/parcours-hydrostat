@@ -1,17 +1,16 @@
 package dev.ludoista.parcours.network;
 
-import dev.ludoista.parcours.bar.CeilingGripAction;
-import dev.ludoista.parcours.bar.PoleAction;
-import dev.ludoista.parcours.impact.ImpactBreachAction;
-import dev.ludoista.parcours.impact.ImpactRuleSyncPayload;
-import dev.ludoista.parcours.physics.CatAction;
-import dev.ludoista.parcours.physics.DiveVaultAction;
-import dev.ludoista.parcours.physics.RollAction;
-import dev.ludoista.parcours.physics.SlideAction;
-import dev.ludoista.parcours.physics.UnderAction;
-import dev.ludoista.parcours.physics.VaultAction;
-import dev.ludoista.parcours.physics.WallKickAction;
-import dev.ludoista.parcours.physics.WallRunAction;
+import dev.ludoista.parcours.physics.bar.CeilingGripAction;
+import dev.ludoista.parcours.physics.bar.PoleAction;
+import dev.ludoista.parcours.physics.impact.ImpactBreachAction;
+import dev.ludoista.parcours.physics.ledge.CatAction;
+import dev.ludoista.parcours.physics.vault.DiveVaultAction;
+import dev.ludoista.parcours.physics.ground.RollAction;
+import dev.ludoista.parcours.physics.ground.SlideAction;
+import dev.ludoista.parcours.physics.ground.UnderAction;
+import dev.ludoista.parcours.physics.vault.VaultAction;
+import dev.ludoista.parcours.physics.wall.WallKickAction;
+import dev.ludoista.parcours.physics.wall.WallRunAction;
 import dev.ludoista.parcours.state.CatState;
 import dev.ludoista.parcours.state.ParkourActor;
 import dev.ludoista.parcours.state.ParkourMode;
@@ -370,42 +369,42 @@ public final class ParcoursNetworking {
 	private static void broadcastState(ServerPlayer player, ParkourState state) {
 		float stepDelta = state.stepUpEventPending ? state.lastStepUpDeltaY : 0.0f;
 		state.stepUpEventPending = false;
-		boolean wallKickEvt = state.wallKickEventPending;
-		state.wallKickEventPending = false;
+		boolean wallKickEvt = state.wallKick.eventPending;
+		state.wallKick.eventPending = false;
 		state.syncDirty = false;
 		state.lastSyncedFlow = state.flow;
 		state.lastSyncedPosture = state.posture;
-		state.lastSyncedTraverseSpeed = state.catTraverseSpeed;
+		state.cat.lastSyncedTraverseSpeed = state.cat.traverseSpeed;
 
-		boolean inCat = state.catState != CatState.NONE;
-		double syncAnchorX = wallKickEvt ? state.wallKickContactX : (inCat ? state.ledgeAnchorX : state.anchorX);
-		double syncAnchorY = wallKickEvt ? state.wallKickContactY : (inCat ? state.ledgeAnchorY : state.anchorY);
-		double syncAnchorZ = wallKickEvt ? state.wallKickContactZ : (inCat ? state.ledgeAnchorZ : state.anchorZ);
-		double syncTopY = inCat ? state.ledgeTopY : state.obstacleTopY;
-		float syncNormalX = wallKickEvt ? state.lastWallKickNormalX : (inCat ? state.catWallNormalX : state.faceNormalX);
-		float syncNormalZ = wallKickEvt ? state.lastWallKickNormalZ : (inCat ? state.catWallNormalZ : state.faceNormalZ);
+		boolean inCat = state.cat.state != CatState.NONE;
+		double syncAnchorX = wallKickEvt ? state.wallKick.contactX : (inCat ? state.cat.ledgeAnchorX : state.vault.anchorX);
+		double syncAnchorY = wallKickEvt ? state.wallKick.contactY : (inCat ? state.cat.ledgeAnchorY : state.vault.anchorY);
+		double syncAnchorZ = wallKickEvt ? state.wallKick.contactZ : (inCat ? state.cat.ledgeAnchorZ : state.vault.anchorZ);
+		double syncTopY = inCat ? state.cat.ledgeTopY : state.vault.obstacleTopY;
+		float syncNormalX = wallKickEvt ? state.wallKick.lastNormalX : (inCat ? state.cat.wallNormalX : state.vault.faceNormalX);
+		float syncNormalZ = wallKickEvt ? state.wallKick.lastNormalZ : (inCat ? state.cat.wallNormalZ : state.vault.faceNormalZ);
 
 		ParkourStateSyncPayload packet = new ParkourStateSyncPayload(
 			player.getId(),
 			state.flow,
 			state.posture == Posture.COMPACT,
-			state.vaultActiveTicks > 0 && !inCat,
-			(byte) state.activeVaultType.ordinal(),
-			(byte) state.handSide,
+			state.vault.vaultActiveTicks > 0 && !inCat,
+			(byte) state.vault.activeVaultType.ordinal(),
+			(byte) state.vault.handSide,
 			syncAnchorX,
 			syncAnchorY,
 			syncAnchorZ,
 			syncTopY,
-			state.passThrough,
+			state.vault.passThrough,
 			syncNormalX,
 			syncNormalZ,
 			stepDelta,
-			(byte) state.catState.ordinal(),
-			state.catImpactIntensity,
-			inCat ? state.catTraverseSpeed : 0.0f,
-			inCat ? state.catTraverseDistance : 0.0f,
+			(byte) state.cat.state.ordinal(),
+			state.cat.impactIntensity,
+			inCat ? state.cat.traverseSpeed : 0.0f,
+			inCat ? state.cat.traverseDistance : 0.0f,
 			wallKickEvt,
-			(byte) state.wallKickLegSide
+			(byte) state.wallKick.legSide
 		);
 
 		for (ServerPlayer tracker : PlayerLookup.tracking(player)) {

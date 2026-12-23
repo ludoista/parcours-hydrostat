@@ -1,7 +1,7 @@
 package dev.ludoista.hydrostat.client.compat.nea;
 
 import dev.ludoista.hydrostat.client.config.HydrostatConfig;
-import dev.ludoista.hydrostat.client.physics.HydrostatMath;
+import dev.ludoista.hydrostat.client.physics.math.HydrostatMath;
 import dev.ludoista.hydrostat.client.state.HydrostatEntityState;
 import dev.ludoista.hydrostat.client.state.HydrostatRenderStateAccess;
 import dev.ludoista.hydrostat.client.state.HydrostatStateManager;

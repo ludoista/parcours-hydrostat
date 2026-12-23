@@ -4,18 +4,22 @@ import dev.ludoista.hydrostat.client.compat.bettercombat.BetterCombatBlendMath;
 import dev.ludoista.hydrostat.client.compat.bettercombat.BetterCombatCompatBridge;
 import dev.ludoista.hydrostat.client.compat.bettercombat.BetterCombatSnapshot;
 import dev.ludoista.hydrostat.client.config.HydrostatConfig;
-import dev.ludoista.hydrostat.client.physics.ClimbPoseHelper;
-import dev.ludoista.hydrostat.client.physics.ElytraWingsuitChoreographer;
-import dev.ludoista.hydrostat.client.physics.EnvironmentContextProbe;
-import dev.ludoista.hydrostat.client.physics.FootGroundProbe;
-import dev.ludoista.hydrostat.client.physics.GroundedGaitChoreographer;
-import dev.ludoista.hydrostat.client.physics.HeldToolChoreographer;
-import dev.ludoista.hydrostat.client.physics.HurtReactionSolver;
-import dev.ludoista.hydrostat.client.physics.HydrostatMath;
-import dev.ludoista.hydrostat.client.physics.MuscleJoint;
-import dev.ludoista.hydrostat.client.physics.ParkourReactiveSolver;
-import dev.ludoista.hydrostat.client.physics.PoseInertializer;
-import dev.ludoista.hydrostat.client.physics.ProceduralFootStepper;
+import dev.ludoista.hydrostat.client.physics.locomotion.ClimbPoseHelper;
+import dev.ludoista.hydrostat.client.physics.locomotion.ClimbRungSolver;
+import dev.ludoista.hydrostat.client.physics.choreography.ElytraWingsuitChoreographer;
+import dev.ludoista.hydrostat.client.physics.probe.EnvironmentContextProbe;
+import dev.ludoista.hydrostat.client.physics.probe.FootGroundProbe;
+import dev.ludoista.hydrostat.client.physics.locomotion.GroundedGaitChoreographer;
+import dev.ludoista.hydrostat.client.physics.choreography.HeldToolChoreographer;
+import dev.ludoista.hydrostat.client.physics.choreography.HurtReactionSolver;
+import dev.ludoista.hydrostat.client.physics.choreography.LimbEnvironmentIkSolver;
+import dev.ludoista.hydrostat.client.physics.choreography.MountVehicleSolver;
+import dev.ludoista.hydrostat.client.physics.choreography.SwimCrawlSolver;
+import dev.ludoista.hydrostat.client.physics.math.HydrostatMath;
+import dev.ludoista.hydrostat.client.physics.math.MuscleJoint;
+import dev.ludoista.hydrostat.client.physics.parkour.ParkourReactiveSolver;
+import dev.ludoista.hydrostat.client.physics.math.PoseInertializer;
+import dev.ludoista.hydrostat.client.physics.locomotion.ProceduralFootStepper;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.core.BlockPos;
@@ -24,19 +28,13 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Avatar;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.HumanoidArm;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
-import net.minecraft.world.entity.animal.equine.AbstractHorse;
 import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
-import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemUseAnimation;
 import net.minecraft.world.item.SwingAnimationType;
-import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.BaseRailBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.RailShape;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -54,9 +52,6 @@ public final class HydrostatEntityState {
 	public static final float MAX_VISUAL_OFFSET_PX = 4.0f;
 
 	private static final float TORSO_HEIGHT_PX = 12.0f;
-	private static final float LEG_LENGTH_PX = 12.0f;
-	private static final float ARM_LENGTH_PX = 10.5f;
-	private static final float ARM_LENGTH_BLOCKS = ARM_LENGTH_PX / 16.0f;
 	private static final float HIP_HALF_WIDTH_PX = 1.9f;
 	private static final float SHOULDER_X_PX = 5.0f;
 	private static final float SHOULDER_Y_PX = 2.0f;
@@ -105,27 +100,6 @@ public final class HydrostatEntityState {
 	private boolean wasVehicleOnGround = true;
 	private boolean wasFootGroundActive;
 	private float mountedBlend = 0.0f;
-	private float mountRidePhase = 0.0f;
-	private float mountMinecartYawDeg = 0.0f;
-	private boolean hasMinecartYaw;
-	private float prevMountVelFwd = 0.0f;
-	private float cartBrakeImpulseCooldown = 0.0f;
-	private float boatRowRightBlend = 0.0f;
-	private float boatRowLeftBlend = 0.0f;
-	private float boatLastSweepR = 0.0f;
-	private float boatLastDipR = 0.0f;
-	private float boatLastSweepL = 0.0f;
-	private float boatLastDipL = 0.0f;
-	private float boatRowTorsoPitch = 0.0f;
-	private float boatRowTorsoYaw = 0.0f;
-	private float boatRowRightArmXRot = 0.0f;
-	private float boatRowRightArmYRot = 0.0f;
-	private float boatRowRightArmZRot = 0.0f;
-	private float boatRowRightArmZOff = 0.0f;
-	private float boatRowLeftArmXRot = 0.0f;
-	private float boatRowLeftArmYRot = 0.0f;
-	private float boatRowLeftArmZRot = 0.0f;
-	private float boatRowLeftArmZOff = 0.0f;
 	private boolean wasJumpTakeoff;
 	private boolean jumpLeadRight = true;
 	private boolean hasTakeoffPoint;
@@ -144,36 +118,10 @@ public final class HydrostatEntityState {
 	private float wadeBlend = 0.0f;
 	private float swimStrokePhase = 0.0f;
 	public float swimWallUpright = 0.0f;
-	private float swimFloorFlatten = 0.0f;
 	public float swimCeilingDropBlocks = 0.0f;
-	private float smoothCrawlWeight = 0.0f;
 	public float activeCrawlBlend = 0.0f;
 	private float crawlPhase = 0.0f;
 	private float climbBlend = 0.0f;
-	private boolean climbAnchorsInit;
-	private double climbRHandX, climbRHandY, climbRHandZ;
-	private double climbRHandStartX, climbRHandStartY, climbRHandStartZ;
-	private double climbRHandTargetX, climbRHandTargetY, climbRHandTargetZ;
-	private float climbRHandProg = 1.0f;
-	private boolean climbRHandStepping;
-	private double climbLHandX, climbLHandY, climbLHandZ;
-	private double climbLHandStartX, climbLHandStartY, climbLHandStartZ;
-	private double climbLHandTargetX, climbLHandTargetY, climbLHandTargetZ;
-	private float climbLHandProg = 1.0f;
-	private boolean climbLHandStepping;
-	private double climbRFootX, climbRFootY, climbRFootZ;
-	private double climbRFootStartX, climbRFootStartY, climbRFootStartZ;
-	private double climbRFootTargetX, climbRFootTargetY, climbRFootTargetZ;
-	private float climbRFootProg = 1.0f;
-	private boolean climbRFootStepping;
-	private double climbLFootX, climbLFootY, climbLFootZ;
-	private double climbLFootStartX, climbLFootStartY, climbLFootStartZ;
-	private double climbLFootTargetX, climbLFootTargetY, climbLFootTargetZ;
-	private float climbLFootProg = 1.0f;
-	private boolean climbLFootStepping;
-	private double climbWallCenterX, climbWallCenterZ;
-	private float climbWallNormalX, climbWallNormalZ;
-	private boolean hasClimbBackingWall;
 	private float climbTopOutBlend = 0.0f;
 	private float climbTopBalanceBlend = 0.0f;
 	private float climbSingleStepBlend = 0.0f;
@@ -184,18 +132,6 @@ public final class HydrostatEntityState {
 	private float climbHeadYawCompRad = 0.0f;
 	private float smoothClimbHeadYawRad = 0.0f;
 	private final BlockPos.MutableBlockPos scratchBlockPos = new BlockPos.MutableBlockPos();
-	private float legIkOutXOff;
-	private float legIkOutYOff;
-	private float legIkOutZOff;
-	private float legIkOutXRot;
-	private float legIkOutZRot;
-	private float wallIkOutXRot;
-	private float wallIkOutZRot;
-	private float wallIkOutXOff;
-	private float wallIkOutZOff;
-	private double climbInterpX;
-	private double climbInterpY;
-	private double climbInterpZ;
 	private float groundedLegBlend = 0.0f;
 	private float airborneLegBlend = 0.0f;
 	private float proceduralArmBlend = 0.0f;
@@ -221,16 +157,6 @@ public final class HydrostatEntityState {
 	public float elytraAvoidShiftY;
 	public float elytraAvoidShiftZ;
 	public float climbBodyYawDeltaDeg;
-
-	// World-space wall-touching hand anchors
-	private boolean rightWallAnchorActive;
-	private double rightWallAnchorX;
-	private double rightWallAnchorY;
-	private double rightWallAnchorZ;
-	private boolean leftWallAnchorActive;
-	private double leftWallAnchorX;
-	private double leftWallAnchorY;
-	private double leftWallAnchorZ;
 
 	// Non-oscillatory hip baseline (terrain + sprint stance drop) for exact in-phase head stabilization
 	private float currentHipStaticYPx;
@@ -317,6 +243,10 @@ public final class HydrostatEntityState {
 	private final GroundedGaitChoreographer gaitChoreographer = new GroundedGaitChoreographer();
 	private final HeldToolChoreographer toolChoreographer = new HeldToolChoreographer();
 	private final ElytraWingsuitChoreographer elytraChoreographer = new ElytraWingsuitChoreographer();
+	private final ClimbRungSolver climbRungSolver = new ClimbRungSolver();
+	private final MountVehicleSolver mountVehicleSolver = new MountVehicleSolver();
+	private final LimbEnvironmentIkSolver limbIkSolver = new LimbEnvironmentIkSolver();
+	private final SwimCrawlSolver swimCrawlSolver = new SwimCrawlSolver();
 	private final MuscleJoint hipYOffset = registerJoint(-MAX_VISUAL_OFFSET_PX, MAX_VISUAL_OFFSET_PX);
 	private final MuscleJoint hipRoll = registerJoint(-MAX_HIP_ROLL, MAX_HIP_ROLL);
 
@@ -428,9 +358,6 @@ public final class HydrostatEntityState {
 	public float leftLegXRot;
 	public float leftLegYRot;
 	public float leftLegZRot;
-
-	private float antiClipOutXRot;
-	private float antiClipOutZRot;
 
 	public long lastSimulatedFrame() {
 		return this.lastSimulatedFrame;
@@ -753,114 +680,25 @@ public final class HydrostatEntityState {
 		}
 
 		boolean inWater = !isMounted && !standingOnEntityPlatform && (avatar.isInWater() || renderState.isInWater);
-		boolean exitingWaterToLand = !inWater && !renderState.isVisuallySwimming;
-		float rawSwimTarget = (isMounted || exitingWaterToLand)
-			? 0.0f
-			: (renderState.isVisuallySwimming ? Math.max(renderState.swimAmount, 0.25f) : renderState.swimAmount);
-		float swimLerpRate = exitingWaterToLand
-			? 22.0f
-			: (rawSwimTarget > this.smoothSwimBlend ? 6.5f : 11.0f);
-		this.smoothSwimBlend += (rawSwimTarget - this.smoothSwimBlend) * clamp(clampedDt * swimLerpRate, 0.0f, 1.0f);
-		if (rawSwimTarget <= 1.0e-4f && this.smoothSwimBlend < 0.004f) {
-			this.smoothSwimBlend = 0.0f;
-		}
-		float swimBlend = smoothstep(0.08f, 0.88f, this.smoothSwimBlend);
-		float nonSwimWeight = 1.0f - swimBlend;
-		boolean isCrawling = !isMounted && !inWater && (renderState.isVisuallySwimming || avatar.getPose() == Pose.SWIMMING);
-		float targetCrawlWeight = isCrawling ? 1.0f : 0.0f;
-		this.smoothCrawlWeight += (targetCrawlWeight - this.smoothCrawlWeight) * clamp(clampedDt * (isCrawling ? 12.0f : 10.0f), 0.0f, 1.0f);
-		if (!isCrawling && this.smoothCrawlWeight < 0.004f) {
-			this.smoothCrawlWeight = 0.0f;
-		}
-		float crawlBlend = swimBlend * this.smoothCrawlWeight;
-		float waterSwimBlend = swimBlend * (1.0f - this.smoothCrawlWeight);
-		float nonWaterSwimWeight = 1.0f - waterSwimBlend;
-		this.activeCrawlBlend = crawlBlend;
-
-		// Content-aware swimming against walls, seafloor & ceilings (replaces old ball-tuck):
-		// 1. Facing a solid wall underwater -> smoothly rise upright (~-18 deg), ready to resume swimming without clipping the wall.
-		// 2. Close to the seafloor or ceiling -> flatten horizontally (-90 deg) parallel to the surface and keep clearance so head/feet never clip.
-		float targetSwimWallUpright = 0.0f;
-		float targetSwimFloorFlatten = 0.0f;
-		float targetSwimCeilingDrop = 0.0f;
-		if (inWater && swimBlend > 0.05f && avatar.level() != null) {
-			float ceilDist = this.envProbe.measureSwimCeilingClearance(avatar.level(), curX, curY, curZ, forwardX, forwardZ);
-			if (renderState.xRot < 42.0f) {
-				float lookPitchRad = clamp(renderState.xRot, -45.0f, 25.0f) * DEG_TO_RAD;
-				float cosLookP = Mth.cos(lookPitchRad);
-				float look3DX = forwardX * cosLookP;
-				float look3DY = -Mth.sin(lookPitchRad);
-				float look3DZ = forwardZ * cosLookP;
-				double waistY = curY + 0.34;
-				if (this.envProbe.isPointInsideSolid(avatar.level(), curX + look3DX * 0.48, waistY + look3DY * 0.48, curZ + look3DZ * 0.48)) {
-					targetSwimWallUpright = 1.0f;
-				} else if (this.envProbe.isPointInsideSolid(avatar.level(), curX + look3DX * 0.82, waistY + look3DY * 0.82, curZ + look3DZ * 0.82)) {
-					targetSwimWallUpright = 0.78f;
-				} else if (this.envProbe.isPointInsideSolid(avatar.level(), curX + look3DX * 1.15, waistY + look3DY * 1.15, curZ + look3DZ * 1.15)) {
-					targetSwimWallUpright = 0.40f;
-				}
-				targetSwimWallUpright *= swimBlend * (1.0f - smoothstep(26.0f, 42.0f, renderState.xRot));
-				if (ceilDist < 1.35f) {
-					// Low ceiling above a wall (e.g. underwater tunnel dead-end): prevent rising upright into the ceiling
-					targetSwimWallUpright *= 1.0f - smoothstep(1.35f, 0.78f, ceilDist) * 0.90f;
-				}
-			}
-
-			double floorY = this.footProbe.sampleGroundY(avatar.level(), curX, curY, curZ, 0.25, 1.35);
-			if (!Double.isNaN(floorY)) {
-				float floorDist = (float) (curY - floorY);
-				if (floorDist < 1.15f) {
-					float floorProx = smoothstep(1.15f, 0.25f, floorDist);
-					float tiltRisk = Math.max(
-						smoothstep(4.0f, 34.0f, renderState.xRot),
-						smoothstep(0.65f, 0.20f, floorDist) * smoothstep(-6.0f, -32.0f, renderState.xRot)
-					);
-					targetSwimFloorFlatten = floorProx * tiltRisk * swimBlend * (1.0f - targetSwimWallUpright);
-				}
-			}
-
-			if (ceilDist < 1.30f) {
-				float ceilProx = smoothstep(1.30f, 0.55f, ceilDist);
-				float ceilTiltRisk = Math.max(
-					smoothstep(-2.0f, -26.0f, renderState.xRot),
-					smoothstep(0.95f, 0.52f, ceilDist) * smoothstep(4.0f, 28.0f, renderState.xRot)
-				);
-				float targetSwimCeilingFlatten = ceilProx * ceilTiltRisk * swimBlend;
-				targetSwimFloorFlatten = Math.max(targetSwimFloorFlatten, targetSwimCeilingFlatten);
-				if (ceilDist < 0.88f) {
-					targetSwimCeilingDrop = clamp((0.88f - ceilDist) * 0.45f, 0.0f, 0.22f) * swimBlend;
-				}
-			}
-		}
-		this.swimWallUpright += (targetSwimWallUpright - this.swimWallUpright) * clamp(clampedDt * 8.0f, 0.0f, 1.0f);
-		if (targetSwimWallUpright <= 1.0e-4f && this.swimWallUpright < 0.004f) {
-			this.swimWallUpright = 0.0f;
-		}
-		this.swimFloorFlatten += (targetSwimFloorFlatten - this.swimFloorFlatten) * clamp(clampedDt * 9.0f, 0.0f, 1.0f);
-		if (targetSwimFloorFlatten <= 1.0e-4f && this.swimFloorFlatten < 0.004f) {
-			this.swimFloorFlatten = 0.0f;
-		}
-		this.swimCeilingDropBlocks += (targetSwimCeilingDrop - this.swimCeilingDropBlocks) * clamp(clampedDt * 12.0f, 0.0f, 1.0f);
-		if (targetSwimCeilingDrop <= 1.0e-4f && this.swimCeilingDropBlocks < 0.002f) {
-			this.swimCeilingDropBlocks = 0.0f;
-		}
-
-		float effectiveSwimLookPitch = Mth.lerp(this.swimFloorFlatten, renderState.xRot, 0.0f);
-		float baseSwimPitch = inWater ? (-90.0f - effectiveSwimLookPitch) : -90.0f;
-		float uprightReadyPitch = -18.0f;
-		float targetSwimPitch = Mth.lerp(this.swimWallUpright, baseSwimPitch, uprightReadyPitch) * this.smoothSwimBlend;
-		float swimPitchRate = exitingWaterToLand ? 26.0f : 10.5f;
-		this.smoothSwimPitchDeg += (targetSwimPitch - this.smoothSwimPitchDeg) * clamp(clampedDt * swimPitchRate, 0.0f, 1.0f);
-		if (this.smoothSwimBlend <= 1.0e-4f && Math.abs(this.smoothSwimPitchDeg) < 0.05f) {
-			this.smoothSwimPitchDeg = 0.0f;
-		}
-		float targetSwimBank = clamp(yawRateRad * 12.0f, -24.0f, 24.0f)
-			* this.smoothSwimBlend
-			* (1.0f - this.swimWallUpright * 0.85f)
-			* (1.0f - this.smoothCrawlWeight * 0.90f)
-			* config.turnLeanIntensity
-			* config.globalIntensity;
-		this.swimBankRollDeg += (targetSwimBank - this.swimBankRollDeg) * clamp(clampedDt * 7.5f, 0.0f, 1.0f);
+		this.swimCrawlSolver.update(
+			this.envProbe, this.footProbe, avatar.level(),
+			isMounted, inWater, renderState.isVisuallySwimming, avatar.getPose() == Pose.SWIMMING,
+			renderState.swimAmount, renderState.xRot,
+			curX, curY, curZ, forwardX, forwardZ, yawRateRad,
+			config.turnLeanIntensity, config.globalIntensity, clampedDt
+		);
+		this.smoothSwimBlend = this.swimCrawlSolver.smoothSwimBlend;
+		this.smoothSwimPitchDeg = this.swimCrawlSolver.smoothSwimPitchDeg;
+		this.swimBankRollDeg = this.swimCrawlSolver.swimBankRollDeg;
+		this.swimWallUpright = this.swimCrawlSolver.swimWallUpright;
+		this.swimCeilingDropBlocks = this.swimCrawlSolver.swimCeilingDropBlocks;
+		this.activeCrawlBlend = this.swimCrawlSolver.activeCrawlBlend;
+		float swimBlend = this.swimCrawlSolver.swimBlend;
+		float nonSwimWeight = this.swimCrawlSolver.nonSwimWeight;
+		boolean isCrawling = this.swimCrawlSolver.isCrawling;
+		float crawlBlend = this.swimCrawlSolver.crawlBlend;
+		float waterSwimBlend = this.swimCrawlSolver.waterSwimBlend;
+		float nonWaterSwimWeight = this.swimCrawlSolver.nonWaterSwimWeight;
 
 		// Smooth hip-centered Elytra wingsuit flight, Shift airbrake/flare, mid-air kinetic impacts, and wall-splat.
 		// Never probe Elytra walls/cones while crawling or standing on ground!
@@ -1117,16 +955,16 @@ public final class HydrostatEntityState {
 		this.climbBlend += (targetClimb - this.climbBlend) * clamp(clampedDt * (isClimbing ? 13.0f : 15.0f), 0.0f, 1.0f);
 		if (targetClimb <= 1.0e-4f && this.climbBlend < 0.004f) {
 			this.climbBlend = 0.0f;
-			this.climbAnchorsInit = false;
+			this.climbRungSolver.invalidateAnchors();
 		}
 		// Shift only locks holds when actually stationary; climbing UP/DOWN while holding Shift still steps normally!
 		boolean climbShiftLocked = (avatar.isSuppressingSlidingDownLadder() || renderState.isCrouching)
 			&& Math.abs(this.filteredVelY) < 0.25f
 			&& Math.abs(rawVelY) < 0.25f;
 		if (this.climbBlend > 0.01f) {
-			stepClimbRungAnchors(avatar.level(), curX, curY, curZ, forwardX, forwardZ, rightX, rightZ, this.filteredVelY, climbShiftLocked, clampedDt);
+			this.climbRungSolver.stepClimbRungAnchors(this.envProbe, avatar.level(), curX, curY, curZ, forwardX, forwardZ, rightX, rightZ, this.filteredVelY, climbShiftLocked, clampedDt);
 		} else {
-			this.hasClimbBackingWall = false;
+			this.climbRungSolver.clearBackingWall();
 		}
 
 		// Keep the body rock-solid facing either the climbable wall, a Parcours CAT wall, OR the mount/vehicle's forward heading
@@ -1135,8 +973,8 @@ public final class HydrostatEntityState {
 		float mountLookAwayDeg = 0.0f;
 		boolean parkourCatYawLock = this.parkourSolver.getCatState() == ParkourReactiveSolver.CAT_HANGING
 			&& this.parkourSolver.hasValidCatNormal();
-		if (this.climbBlend > 0.05f && this.hasClimbBackingWall) {
-			float wallFacingYawDeg = ClimbPoseHelper.computeWallFacingYawDeg(this.climbWallNormalX, this.climbWallNormalZ);
+		if (this.climbBlend > 0.05f && this.climbRungSolver.hasBackingWall) {
+			float wallFacingYawDeg = ClimbPoseHelper.computeWallFacingYawDeg(this.climbRungSolver.wallNormalX, this.climbRungSolver.wallNormalZ);
 			float exactWallDelta = Mth.wrapDegrees(wallFacingYawDeg - bodyRotDeg);
 			// Shortest-angle step to exactWallDelta so crossing +-180 behind the player NEVER spins the body!
 			float shortestDiff = Mth.wrapDegrees(exactWallDelta - this.climbBodyYawDeltaDeg);
@@ -1151,40 +989,17 @@ public final class HydrostatEntityState {
 			float shortestDiff = Mth.wrapDegrees(exactCatDelta - this.climbBodyYawDeltaDeg);
 			this.climbBodyYawDeltaDeg = Mth.wrapDegrees(this.climbBodyYawDeltaDeg + shortestDiff * clamp(clampedDt * 18.0f, 0.0f, 1.0f));
 		} else if (this.mountedBlend > 0.05f && vehicle != null) {
-			float vehicleYawDeg;
-			if (vehicle instanceof LivingEntity livingMount) {
-				vehicleYawDeg = livingMount.yBodyRot;
-			} else if (vehicle instanceof AbstractMinecart minecart) {
-				// Determine the exact rail axis even for a freshly-placed stationary minecart (whose yRot defaults to 0):
-				// probe the BaseRailBlock shape under the cart first, fall back to travel velocity or yRot + 90 deg,
-				// lock to exact forward or exact opposite on mount, and keep strict persistence when stopped/off-rail!
-				if (!this.hasMinecartYaw) {
-					float cartAxisYaw = resolveMinecartAxisYaw(avatar.level(), minecart, horizSpeed);
-					float playerLookYaw = bodyRotDeg + renderState.yRot;
-					float dFwd = Math.abs(Mth.wrapDegrees(playerLookYaw - cartAxisYaw));
-					float dBack = Math.abs(Mth.wrapDegrees(playerLookYaw - (cartAxisYaw + 180.0f)));
-					this.mountMinecartYawDeg = Mth.wrapDegrees(dBack < dFwd ? (cartAxisYaw + 180.0f) : cartAxisYaw);
-					this.hasMinecartYaw = true;
-				} else if (horizSpeed > 0.35f) {
-					float travelYaw = (float) Math.toDegrees(Math.atan2(-this.filteredVelX, this.filteredVelZ));
-					float candA = Mth.wrapDegrees(travelYaw);
-					float candB = Mth.wrapDegrees(travelYaw + 180.0f);
-					float chosen = Math.abs(Mth.wrapDegrees(candA - this.mountMinecartYawDeg))
-						<= Math.abs(Mth.wrapDegrees(candB - this.mountMinecartYawDeg)) ? candA : candB;
-					float diff = Mth.wrapDegrees(chosen - this.mountMinecartYawDeg);
-					this.mountMinecartYawDeg = Mth.wrapDegrees(this.mountMinecartYawDeg + diff * clamp(clampedDt * 14.0f, 0.0f, 1.0f));
-				}
-				vehicleYawDeg = this.mountMinecartYawDeg;
-			} else {
-				vehicleYawDeg = vehicle.getYRot();
-			}
+			float vehicleYawDeg = this.mountVehicleSolver.resolveVehicleYawDeg(
+				avatar.level(), vehicle, bodyRotDeg, renderState.yRot,
+				this.filteredVelX, this.filteredVelZ, horizSpeed, clampedDt
+			);
 			float exactMountDelta = Mth.wrapDegrees(vehicleYawDeg - bodyRotDeg);
 			float shortestDiff = Mth.wrapDegrees(exactMountDelta - this.climbBodyYawDeltaDeg);
 			float enterRate = isMounted ? 15.0f : 7.0f;
 			this.climbBodyYawDeltaDeg = Mth.wrapDegrees(this.climbBodyYawDeltaDeg + shortestDiff * clamp(clampedDt * enterRate, 0.0f, 1.0f));
 			mountLookAwayDeg = Mth.wrapDegrees((bodyRotDeg + renderState.yRot) - vehicleYawDeg);
 		} else {
-			this.hasMinecartYaw = false;
+			this.mountVehicleSolver.clearMinecartYaw();
 			// Smooth, gentle unwrap back to Vanilla bodyRot when stepping off ladder/mount (zero click/snap!)
 			this.climbBodyYawDeltaDeg += (0.0f - this.climbBodyYawDeltaDeg) * clamp(clampedDt * 5.8f, 0.0f, 1.0f);
 			if (Math.abs(this.climbBodyYawDeltaDeg) < 0.08f) {
@@ -1238,8 +1053,8 @@ public final class HydrostatEntityState {
 					.is(BlockTags.CLIMBABLE);
 				boolean isSingleLadder = !belowStillClimbable;
 				// Probe dead-center of the backing block behind the climbable wall face
-				double ledgeX = curBx + 0.5 - this.climbWallNormalX * 0.95;
-				double ledgeZ = curBz + 0.5 - this.climbWallNormalZ * 0.95;
+				double ledgeX = curBx + 0.5 - this.climbRungSolver.wallNormalX * 0.95;
+				double ledgeZ = curBz + 0.5 - this.climbRungSolver.wallNormalZ * 0.95;
 				boolean wallContinuesAhead = this.envProbe.isPointInsideSolid(avatar.level(), ledgeX, curY + 1.15, ledgeZ);
 				if (wallContinuesAhead) {
 					targetTopBalance = this.climbBlend;
@@ -1428,8 +1243,7 @@ public final class HydrostatEntityState {
 		if (canContextAware) {
 			this.envProbe.probe(avatar.level(), curX, curY, curZ, bodyRotDeg, this.filteredVelX, this.filteredVelZ, worldFrameId);
 		} else {
-			this.rightWallAnchorActive = false;
-			this.leftWallAnchorActive = false;
+			this.limbIkSolver.reset();
 		}
 
 		float targetWade = 0.0f;
@@ -1649,31 +1463,31 @@ public final class HydrostatEntityState {
 		float maxLegZRotAsin = renderState.isCrouching ? 0.26f : Mth.lerp(latMoveRatio, 0.60f, 0.78f);
 		float maxLegXRotAsin = Mth.lerp(sprintPivotFactor, 0.86f, 0.92f);
 
-		solveGroundedLegIk(
+		this.limbIkSolver.solveGroundedLegIk(
 			-HIP_HALF_WIDTH_PX, rightLocalRightBlocks, rightLocalFwdBlocks, rightRelUpBlocks,
 			crouchModelYOffsetPx, effectiveHipShiftXPx, crouchHipZPx, renderState.isCrouching,
 			legXPivotShare, maxLegXPivot, fwdPivotShare, backPivotShare,
 			rightScoopLeadPx, landingKneeFwdPx, this.gaitChoreographer.rightKneeTuckZPx, this.gaitChoreographer.rightKneeTuckYPx,
 			maxLegZFwdPivot, maxLegZBackPivot, maxLegXRotAsin, maxLegZRotAsin
 		);
-		float rLegXOff = this.legIkOutXOff;
-		float rLegYOff = this.legIkOutYOff;
-		float rLegZOff = this.legIkOutZOff;
-		float rLegXRot = this.legIkOutXRot;
-		float rLegZRot = this.legIkOutZRot;
+		float rLegXOff = this.limbIkSolver.legIkOutXOff;
+		float rLegYOff = this.limbIkSolver.legIkOutYOff;
+		float rLegZOff = this.limbIkSolver.legIkOutZOff;
+		float rLegXRot = this.limbIkSolver.legIkOutXRot;
+		float rLegZRot = this.limbIkSolver.legIkOutZRot;
 
-		solveGroundedLegIk(
+		this.limbIkSolver.solveGroundedLegIk(
 			HIP_HALF_WIDTH_PX, leftLocalRightBlocks, leftLocalFwdBlocks, leftRelUpBlocks,
 			crouchModelYOffsetPx, effectiveHipShiftXPx, crouchHipZPx, renderState.isCrouching,
 			legXPivotShare, maxLegXPivot, fwdPivotShare, backPivotShare,
 			leftScoopLeadPx, landingKneeFwdPx, this.gaitChoreographer.leftKneeTuckZPx, this.gaitChoreographer.leftKneeTuckYPx,
 			maxLegZFwdPivot, maxLegZBackPivot, maxLegXRotAsin, maxLegZRotAsin
 		);
-		float lLegXOff = this.legIkOutXOff;
-		float lLegYOff = this.legIkOutYOff;
-		float lLegZOff = this.legIkOutZOff;
-		float lLegXRot = this.legIkOutXRot;
-		float lLegZRot = this.legIkOutZRot;
+		float lLegXOff = this.limbIkSolver.legIkOutXOff;
+		float lLegYOff = this.limbIkSolver.legIkOutYOff;
+		float lLegZOff = this.limbIkSolver.legIkOutZOff;
+		float lLegXRot = this.limbIkSolver.legIkOutXRot;
+		float lLegZRot = this.limbIkSolver.legIkOutZRot;
 
 		float airRightYTarget = 0.0f;
 		float airRightZTarget = 0.0f;
@@ -1705,29 +1519,29 @@ public final class HydrostatEntityState {
 			float singleStep = this.climbSingleStepBlend;
 			float stepUpBlend = Math.max(topOut, singleStep);
 
-			float rStepArc = this.climbRFootStepping ? Mth.sin(this.climbRFootProg * Mth.PI) : 0.0f;
-			float lStepArc = this.climbLFootStepping ? Mth.sin(this.climbLFootProg * Mth.PI) : 0.0f;
+			float rStepArc = this.climbRungSolver.rightFootStepping ? Mth.sin(this.climbRungSolver.rightFootProg * Mth.PI) : 0.0f;
+			float lStepArc = this.climbRungSolver.leftFootStepping ? Mth.sin(this.climbRungSolver.leftFootProg * Mth.PI) : 0.0f;
 
 			// Prevent feet from ever poking below a solid floor at the base of a ladder
 			// (skip inside scaffolding columns so passing through scaffolding top slabs never teleports the lower foot!)
 			double baseFloorY = (!inScaffolding && avatar.level() != null)
 				? this.footProbe.sampleGroundY(avatar.level(), curX, curY, curZ, 0.20, 0.45)
 				: Double.NaN;
-			double safeRFootY = !Double.isNaN(baseFloorY) ? Math.max(this.climbRFootY, baseFloorY) : this.climbRFootY;
-			double safeLFootY = !Double.isNaN(baseFloorY) ? Math.max(this.climbLFootY, baseFloorY) : this.climbLFootY;
+			double safeRFootY = !Double.isNaN(baseFloorY) ? Math.max(this.climbRungSolver.rightFootY, baseFloorY) : this.climbRungSolver.rightFootY;
+			double safeLFootY = !Double.isNaN(baseFloorY) ? Math.max(this.climbRungSolver.leftFootY, baseFloorY) : this.climbRungSolver.leftFootY;
 			float maxFootDownY = (!Double.isNaN(baseFloorY) && (curY - baseFloorY) < 0.25) ? 0.0f : 1.5f;
 
-			solveClimbLegIk(this.climbRFootX, safeRFootY, this.climbRFootZ, curX, curY, curZ, climbFwdX, climbFwdZ, climbRightX, climbRightZ, 1.0f, rStepArc, maxFootDownY);
-			float rZOff = this.legIkOutZOff;
-			float rXRot = this.legIkOutXRot;
-			float rZRot = this.legIkOutZRot;
-			float rYOff = this.legIkOutYOff;
+			this.climbRungSolver.solveClimbLegIk(this.climbRungSolver.rightFootX, safeRFootY, this.climbRungSolver.rightFootZ, curX, curY, curZ, climbFwdX, climbFwdZ, climbRightX, climbRightZ, 1.0f, rStepArc, maxFootDownY);
+			float rZOff = this.climbRungSolver.legOutZOff;
+			float rXRot = this.climbRungSolver.legOutXRot;
+			float rZRot = this.climbRungSolver.legOutZRot;
+			float rYOff = this.climbRungSolver.legOutYOff;
 
-			solveClimbLegIk(this.climbLFootX, safeLFootY, this.climbLFootZ, curX, curY, curZ, climbFwdX, climbFwdZ, climbRightX, climbRightZ, -1.0f, lStepArc, maxFootDownY);
-			float lZOff = this.legIkOutZOff;
-			float lXRot = this.legIkOutXRot;
-			float lZRot = this.legIkOutZRot;
-			float lYOff = this.legIkOutYOff;
+			this.climbRungSolver.solveClimbLegIk(this.climbRungSolver.leftFootX, safeLFootY, this.climbRungSolver.leftFootZ, curX, curY, curZ, climbFwdX, climbFwdZ, climbRightX, climbRightZ, -1.0f, lStepArc, maxFootDownY);
+			float lZOff = this.climbRungSolver.legOutZOff;
+			float lXRot = this.climbRungSolver.legOutXRot;
+			float lZRot = this.climbRungSolver.legOutZRot;
+			float lYOff = this.climbRungSolver.legOutYOff;
 
 			// Open top ledge (tall mantle OR 1-block ladder step-up): alternate lead leg cleanly on each climb-out
 			if (stepUpBlend > 0.01f) {
@@ -2446,13 +2260,13 @@ public final class HydrostatEntityState {
 			double lShX = curX - climbRightX * (SHOULDER_X_PX / BLOCKS_TO_MODEL_PX);
 			double lShZ = curZ - climbRightZ * (SHOULDER_X_PX / BLOCKS_TO_MODEL_PX);
 
-			float rHandArc = this.climbRHandStepping ? Mth.sin(this.climbRHandProg * Mth.PI) : 0.0f;
-			float lHandArc = this.climbLHandStepping ? Mth.sin(this.climbLHandProg * Mth.PI) : 0.0f;
+			float rHandArc = this.climbRungSolver.rightHandStepping ? Mth.sin(this.climbRungSolver.rightHandProg * Mth.PI) : 0.0f;
+			float lHandArc = this.climbRungSolver.leftHandStepping ? Mth.sin(this.climbRungSolver.leftHandProg * Mth.PI) : 0.0f;
 
 			// Shared 3D spherical shoulder-to-hold solver (identical math for ladders & Parcours CAT)
 			ClimbPoseHelper.solveSphericalArmToHold(
 				rShX, rShY, rShZ,
-				this.climbRHandX, this.climbRHandY, this.climbRHandZ,
+				this.climbRungSolver.rightHandX, this.climbRungSolver.rightHandY, this.climbRungSolver.rightHandZ,
 				climbFwdX, climbFwdZ, climbRightX, climbRightZ, 1.0f, rHandArc,
 				this.ladderArmIkOut
 			);
@@ -2462,7 +2276,7 @@ public final class HydrostatEntityState {
 
 			ClimbPoseHelper.solveSphericalArmToHold(
 				lShX, rShY, lShZ,
-				this.climbLHandX, this.climbLHandY, this.climbLHandZ,
+				this.climbRungSolver.leftHandX, this.climbRungSolver.leftHandY, this.climbRungSolver.leftHandZ,
 				climbFwdX, climbFwdZ, climbRightX, climbRightZ, -1.0f, lHandArc,
 				this.ladderArmIkOut
 			);
@@ -2879,29 +2693,29 @@ public final class HydrostatEntityState {
 				}
 			}
 
-			rightWallBlend = solveWallHandIk(
-				true, nonSwimWeight, rightEmptyFree, horizSpeed, ctxScale,
+			rightWallBlend = this.limbIkSolver.solveWallHandIk(
+				this.envProbe, true, nonSwimWeight, this.climbBlend, rightEmptyFree, horizSpeed, ctxScale,
 				curX, curY, curZ, forwardX, forwardZ, rightX, rightZ,
 				rightArmTargetXRot, rightArmTargetZRot, rightArmTargetXOff, rightArmTargetZOff
 			);
-			rightArmTargetXRot = this.wallIkOutXRot;
-			rightArmTargetZRot = this.wallIkOutZRot;
-			rightArmTargetXOff = this.wallIkOutXOff;
-			rightArmTargetZOff = this.wallIkOutZOff;
+			rightArmTargetXRot = this.limbIkSolver.wallIkOutXRot;
+			rightArmTargetZRot = this.limbIkSolver.wallIkOutZRot;
+			rightArmTargetXOff = this.limbIkSolver.wallIkOutXOff;
+			rightArmTargetZOff = this.limbIkSolver.wallIkOutZOff;
 
-			leftWallBlend = solveWallHandIk(
-				false, nonSwimWeight, leftEmptyFree, horizSpeed, ctxScale,
+			leftWallBlend = this.limbIkSolver.solveWallHandIk(
+				this.envProbe, false, nonSwimWeight, this.climbBlend, leftEmptyFree, horizSpeed, ctxScale,
 				curX, curY, curZ, forwardX, forwardZ, rightX, rightZ,
 				leftArmTargetXRot, leftArmTargetZRot, leftArmTargetXOff, leftArmTargetZOff
 			);
-			leftArmTargetXRot = this.wallIkOutXRot;
-			leftArmTargetZRot = this.wallIkOutZRot;
-			leftArmTargetXOff = this.wallIkOutXOff;
-			leftArmTargetZOff = this.wallIkOutZOff;
+			leftArmTargetXRot = this.limbIkSolver.wallIkOutXRot;
+			leftArmTargetZRot = this.limbIkSolver.wallIkOutZRot;
+			leftArmTargetXOff = this.limbIkSolver.wallIkOutXOff;
+			leftArmTargetZOff = this.limbIkSolver.wallIkOutZOff;
 
 			if (nonSwimWeight > 0.40f && this.climbBlend < 0.20f && rightEmptyFree) {
-				projectArmOutOfBlocks(
-					avatar.level(),
+				this.limbIkSolver.projectArmOutOfBlocks(
+					this.envProbe, avatar.level(),
 					curX + rightX * (SHOULDER_X_PX / BLOCKS_TO_MODEL_PX),
 					curY + SHOULDER_HEIGHT_BLOCKS,
 					curZ + rightZ * (SHOULDER_X_PX / BLOCKS_TO_MODEL_PX),
@@ -2909,12 +2723,12 @@ public final class HydrostatEntityState {
 					rightArmTargetXRot, rightArmTargetZRot,
 					true
 				);
-				rightArmTargetXRot = this.antiClipOutXRot;
-				rightArmTargetZRot = this.antiClipOutZRot;
+				rightArmTargetXRot = this.limbIkSolver.antiClipOutXRot;
+				rightArmTargetZRot = this.limbIkSolver.antiClipOutZRot;
 			}
 			if (nonSwimWeight > 0.40f && this.climbBlend < 0.20f && leftEmptyFree) {
-				projectArmOutOfBlocks(
-					avatar.level(),
+				this.limbIkSolver.projectArmOutOfBlocks(
+					this.envProbe, avatar.level(),
 					curX - rightX * (SHOULDER_X_PX / BLOCKS_TO_MODEL_PX),
 					curY + SHOULDER_HEIGHT_BLOCKS,
 					curZ - rightZ * (SHOULDER_X_PX / BLOCKS_TO_MODEL_PX),
@@ -2922,252 +2736,68 @@ public final class HydrostatEntityState {
 					leftArmTargetXRot, leftArmTargetZRot,
 					false
 				);
-				leftArmTargetXRot = this.antiClipOutXRot;
-				leftArmTargetZRot = this.antiClipOutZRot;
+				leftArmTargetXRot = this.limbIkSolver.antiClipOutXRot;
+				leftArmTargetZRot = this.limbIkSolver.antiClipOutZRot;
 			}
 		}
 
 		// Reset direct phase-locked boat rowing outputs when not actively rowing a boat
-		if (!(isMounted && vehicle instanceof AbstractBoat)) {
-			this.boatRowRightBlend = HydrostatMath.expApproachSnapZero(this.boatRowRightBlend, 0.0f, 12.0f, clampedDt, 0.004f);
-			this.boatRowLeftBlend = HydrostatMath.expApproachSnapZero(this.boatRowLeftBlend, 0.0f, 12.0f, clampedDt, 0.004f);
-			this.boatRowTorsoPitch = HydrostatMath.expApproachSnapZero(this.boatRowTorsoPitch, 0.0f, 12.0f, clampedDt, 0.002f);
-			this.boatRowTorsoYaw = HydrostatMath.expApproachSnapZero(this.boatRowTorsoYaw, 0.0f, 12.0f, clampedDt, 0.002f);
-		}
+		this.mountVehicleSolver.decayBoatRowingIfNotBoat(isMounted, vehicle, clampedDt);
 
 		// Mounted upper-body hydrostatic inertia (horses, boats, minecarts, camels, striders, etc.)
 		// Body stays locked to the mount/vehicle's forward heading; looking back twists torso & arm like climbing.
 		if (this.mountedBlend > 0.005f) {
 			float mb = this.mountedBlend;
-			this.mountRidePhase += clampedDt * (3.2f + clamp(horizSpeed * 0.95f, 0.0f, 9.5f));
-
-			// Project vehicle acceleration into the mount-locked body frame (not Vanilla's spinning camera bodyRot)
-			float mountYawRad = (bodyRotDeg + this.climbBodyYawDeltaDeg) * DEG_TO_RAD;
-			float mountFwdX = -Mth.sin(mountYawRad);
-			float mountFwdZ = Mth.cos(mountYawRad);
-			float mountRightX = -Mth.cos(mountYawRad);
-			float mountRightZ = -Mth.sin(mountYawRad);
-			float mountAccFwd = accX * mountFwdX + accZ * mountFwdZ;
-			float mountAccRight = accX * mountRightX + accZ * mountRightZ;
-
-			float mountLookBackRight = smoothstep(72.0f, 132.0f, mountLookAwayDeg) * mb;
-			float mountLookBackLeft = smoothstep(72.0f, 132.0f, -mountLookAwayDeg) * mb;
-
-			// True passenger inertia: forward acceleration pushes torso back (-xRot), braking pitches torso forward (+xRot)
-			float mountAccelPitch = clamp(-mountAccFwd * 0.018f, -0.24f, 0.26f) * accelScale;
-			float mountVertPitch = clamp(-this.filteredVelY * 0.016f - accY * 0.005f, -0.18f, 0.20f) * accelScale;
-			float mountTurnRoll = clamp(-yawRateRad * 0.068f - mountAccRight * 0.018f, -0.32f, 0.32f) * turnScale;
-			float mountTurnYaw = clamp(-yawRateRad * 0.036f, -0.22f, 0.22f) * turnScale;
-			float lookBackTwistYaw = (mountLookBackRight - mountLookBackLeft) * 0.46f * g;
-
-			float mountTorsoPitch = mountAccelPitch + mountVertPitch + idleBreathPitch + spineFollowPitch;
-			float mountTorsoRoll = mountTurnRoll;
-			float mountTorsoYaw = mountTurnYaw + lookBackTwistYaw + spineFollowYaw * (1.0f - Math.max(mountLookBackRight, mountLookBackLeft));
-			float mountArmPitch = clamp(-mountAccFwd * 0.014f, -0.18f, 0.22f) * armScale;
-			float mountArmRoll = clamp(Math.abs(yawRateRad) * 0.025f, 0.0f, 0.18f) * armScale;
-			float mountRightArmX = 0.0f;
-			float mountLeftArmX = 0.0f;
-			float mountRightArmY = 0.0f;
-			float mountLeftArmY = 0.0f;
-			float mountRightArmZ = 0.04f;
-			float mountLeftArmZ = -0.04f;
-			float mountRightArmZOff = 0.0f;
-			float mountLeftArmZOff = 0.0f;
-			float mountSquashExtra = 0.0f;
-
-			if (vehicle instanceof AbstractBoat boat) {
-				boolean padL = boat.getPaddleState(AbstractBoat.PADDLE_LEFT);
-				boolean padR = boat.getPaddleState(AbstractBoat.PADDLE_RIGHT);
-				float targetRowL = (padL ? 1.0f : 0.0f) * mb;
-				float targetRowR = (padR ? 1.0f : 0.0f) * mb;
-				this.boatRowLeftBlend += (targetRowL - this.boatRowLeftBlend) * clamp(clampedDt * (padL ? 8.5f : 7.0f), 0.0f, 1.0f);
-				this.boatRowRightBlend += (targetRowR - this.boatRowRightBlend) * clamp(clampedDt * (padR ? 8.5f : 7.0f), 0.0f, 1.0f);
-				if (!padL && this.boatRowLeftBlend < 0.004f) {
-					this.boatRowLeftBlend = 0.0f;
-				}
-				if (!padR && this.boatRowRightBlend < 0.004f) {
-					this.boatRowRightBlend = 0.0f;
-				}
-
-				// Exact zero-lag phase directly from AbstractBoat#getRowingTime(side, partialTick),
-				// holding the last valid phase during fade-out so starting/stopping NEVER clicks!
-				if (padL) {
-					float timeL = boat.getRowingTime(AbstractBoat.PADDLE_LEFT, partialTick);
-					this.boatLastSweepL = Mth.sin(-timeL + 1.0f);
-					this.boatLastDipL = Mth.sin(-timeL);
-				}
-				if (padR) {
-					float timeR = boat.getRowingTime(AbstractBoat.PADDLE_RIGHT, partialTick);
-					this.boatLastSweepR = Mth.sin(-timeR + 1.0f);
-					this.boatLastDipR = Mth.sin(-timeR);
-				}
-
-				float smoothR = HydrostatMath.smooth01(this.boatRowRightBlend);
-				float smoothL = HydrostatMath.smooth01(this.boatRowLeftBlend);
-				float bR = smoothR * rightFreeWeight * (1.0f - mountLookBackRight);
-				float bL = smoothL * leftFreeWeight * (1.0f - mountLookBackLeft);
-
-				// Direct phase-locked arm stroke (zero spring lag!) applied cleanly in bakeDeltas():
-				// sweep = -1 (catch): arm reaches forward (-xRot, -zOff); sweep = +1 (drive): arm pulls back (+xRot, +zOff)
-				this.boatRowRightArmXRot = (-0.06f + this.boatLastSweepR * 0.42f - this.boatLastDipR * 0.10f) * bR;
-				this.boatRowRightArmYRot = (-0.10f + this.boatLastSweepR * 0.16f) * bR;
-				this.boatRowRightArmZRot = (0.06f + this.boatLastDipR * 0.05f) * bR;
-				this.boatRowRightArmZOff = (-0.25f + this.boatLastSweepR * 1.15f) * bR;
-
-				this.boatRowLeftArmXRot = (-0.06f + this.boatLastSweepL * 0.42f - this.boatLastDipL * 0.10f) * bL;
-				this.boatRowLeftArmYRot = (0.10f - this.boatLastSweepL * 0.16f) * bL;
-				this.boatRowLeftArmZRot = (-0.06f - this.boatLastDipL * 0.05f) * bL;
-				this.boatRowLeftArmZOff = (-0.25f + this.boatLastSweepL * 1.15f) * bL;
-
-				// Biomechanical primary rowing power in the TORSO with smooth S-curve entry & exit (zero click!)
-				float sumW = smoothL + smoothR;
-				float activeRow = Math.max(smoothL, smoothR);
-				float rowSweep = sumW > 1.0e-4f
-					? ((this.boatLastSweepL * smoothL + this.boatLastSweepR * smoothR) / sumW)
-					: 0.0f;
-				float rowTwist = this.boatLastSweepL * smoothL - this.boatLastSweepR * smoothR;
-				this.boatRowTorsoPitch = (0.08f - rowSweep * 0.30f) * activeRow * g;
-				this.boatRowTorsoYaw = rowTwist * 0.24f * g;
-
-				// Calm resting boat posture when not paddling
-				mountRightArmZ = 0.08f * rightFreeWeight;
-				mountLeftArmZ = -0.08f * leftFreeWeight;
-				if (!padL && !padR) {
-					float waveRoll = Mth.sin(this.simTime * 1.9f) * 0.026f * g;
-					mountTorsoRoll += waveRoll;
-				}
-			} else if (vehicle instanceof AbstractHorse horse) {
-				float standAnim = clamp(horse.getStandAnim(partialTick), 0.0f, 1.0f);
-				float gallop = vehicleOnGround ? smoothstep(2.0f, 8.5f, horizSpeed) : 0.0f;
-				float gallopWave = Mth.sin(this.mountRidePhase);
-				// Athletic forward lean when galloping or rearing, plus rhythmic saddle posting
-				mountTorsoPitch += (0.14f * gallop + gallopWave * 0.055f * gallop + standAnim * 0.34f) * g;
-				mountSquashExtra = (gallopWave * 0.38f * gallop + standAnim * 0.55f) * g;
-				mountRightArmX = (-0.10f * gallop - 0.24f * standAnim - gallopWave * 0.06f * gallop) * rightFreeWeight;
-				mountLeftArmX = (-0.10f * gallop - 0.24f * standAnim - gallopWave * 0.06f * gallop) * leftFreeWeight;
-				mountRightArmY = -0.16f * rightFreeWeight;
-				mountLeftArmY = 0.16f * leftFreeWeight;
-				mountRightArmZ = 0.08f * rightFreeWeight;
-				mountLeftArmZ = -0.08f * leftFreeWeight;
-			} else if (vehicle instanceof AbstractMinecart) {
-				// Clean velocity-opposing inertial lean (no noisy 20-TPS accel wobble), plus spring-driven
-				// braking / impact jolt when decelerating or hitting a stop abruptly.
-				float mountVelFwd = this.filteredVelX * mountFwdX + this.filteredVelZ * mountFwdZ;
-				float mountVelRight = this.filteredVelX * mountRightX + this.filteredVelZ * mountRightZ;
-
-				this.cartBrakeImpulseCooldown = Math.max(0.0f, this.cartBrakeImpulseCooldown - clampedDt);
-				float dvFwd = mountVelFwd - this.prevMountVelFwd;
-				float decelRate = dvFwd / clampedDt;
-				boolean isBrakingHard = this.wasMounted
-					&& this.cartBrakeImpulseCooldown <= 0.0f
-					&& Math.abs(this.prevMountVelFwd) > 1.8f
-					&& (dvFwd * this.prevMountVelFwd) < 0.0f
-					&& Math.abs(decelRate) > 8.5f;
-				if (isBrakingHard && accelScale > 1.0e-4f) {
-					float joltStrength = clamp((Math.abs(decelRate) - 6.0f) / 22.0f, 0.25f, 1.0f) * accelScale;
-					float joltSign = this.prevMountVelFwd > 0.0f ? 1.0f : -1.0f; // moving forward + brake -> pitch forward (+xRot)
-					this.torsoPitch.addImpulse(joltSign * 5.8f * joltStrength);
-					this.headPitchDrag.addImpulse(-joltSign * 2.1f * joltStrength);
-					this.armPitchInertia.addImpulse(joltSign * 3.4f * joltStrength);
-					this.cartBrakeImpulseCooldown = 0.14f;
-				}
-				this.prevMountVelFwd = mountVelFwd;
-
-				float velLeanPitch = clamp(-mountVelFwd * 0.026f, -0.24f, 0.24f) * accelScale;
-				float velLeanRoll = clamp(-mountVelRight * 0.030f - yawRateRad * 0.055f, -0.28f, 0.28f) * turnScale;
-				mountTorsoPitch = velLeanPitch + idleBreathPitch + spineFollowPitch;
-				mountTorsoRoll = velLeanRoll;
-				mountArmPitch = clamp(-mountVelFwd * 0.014f, -0.14f, 0.14f) * armScale;
-
-				float dropExcite = smoothstep(2.2f, 8.0f, -this.filteredVelY) * g;
-				mountRightArmX = (0.08f - 0.30f * dropExcite) * rightFreeWeight;
-				mountLeftArmX = (0.08f - 0.30f * dropExcite) * leftFreeWeight;
-				mountRightArmZ = (0.34f + 0.28f * dropExcite) * rightFreeWeight;
-				mountLeftArmZ = (-0.34f - 0.28f * dropExcite) * leftFreeWeight;
-				// Seat player slightly further back (+Z) and slightly higher (-Y) inside the minecart
-				ctxTorsoZOffTarget += 1.55f * mb;
-				ctxTorsoYOffTarget += -1.25f * mb;
-			} else {
-				// Generic rideables (camels, pigs, striders, happy ghasts, modded mounts)
-				float stride = vehicleOnGround ? smoothstep(1.2f, 6.0f, horizSpeed) : 0.0f;
-				float rideWave = Mth.sin(this.mountRidePhase);
-				mountTorsoPitch += (0.09f * stride + rideWave * 0.04f * stride) * g;
-				mountSquashExtra = rideWave * 0.25f * stride * g;
-				mountRightArmY = -0.12f * rightFreeWeight;
-				mountLeftArmY = 0.12f * leftFreeWeight;
+			this.mountVehicleSolver.evaluateMountedKinematics(
+				vehicle, this.wasMounted, vehicleOnGround, mb, this.poseWeight,
+				bodyRotDeg, this.climbBodyYawDeltaDeg, mountLookAwayDeg,
+				this.filteredVelX, this.filteredVelY, this.filteredVelZ, horizSpeed,
+				accX, accY, accZ, yawRateRad,
+				accelScale, turnScale, armScale, g,
+				idleBreathPitch, spineFollowPitch, spineFollowYaw,
+				rightFreeWeight, leftFreeWeight, this.simTime, partialTick, clampedDt
+			);
+			if (this.mountVehicleSolver.outCartBrakeJolt) {
+				float joltSign = this.mountVehicleSolver.outCartBrakeJoltSign;
+				float joltStrength = this.mountVehicleSolver.outCartBrakeJoltStrength;
+				this.torsoPitch.addImpulse(joltSign * 5.8f * joltStrength);
+				this.headPitchDrag.addImpulse(-joltSign * 2.1f * joltStrength);
+				this.armPitchInertia.addImpulse(joltSign * 3.4f * joltStrength);
 			}
+			ctxTorsoZOffTarget += this.mountVehicleSolver.outCtxTorsoZOffAdd;
+			ctxTorsoYOffTarget += this.mountVehicleSolver.outCtxTorsoYOffAdd;
 
-			// Looking far back over the shoulder: release & sweep the look-side arm naturally with the torso twist
-			if (mountLookBackRight > 0.01f) {
-				mountRightArmX = Mth.lerp(mountLookBackRight, mountRightArmX, 0.36f * rightFreeWeight);
-				mountRightArmZ = Mth.lerp(mountLookBackRight, mountRightArmZ, 0.34f * rightFreeWeight);
-				mountRightArmY = Mth.lerp(mountLookBackRight, mountRightArmY, 0.25f * rightFreeWeight);
-				mountRightArmZOff = Mth.lerp(mountLookBackRight, mountRightArmZOff, 0.55f * rightFreeWeight);
-			}
-			if (mountLookBackLeft > 0.01f) {
-				mountLeftArmX = Mth.lerp(mountLookBackLeft, mountLeftArmX, 0.36f * leftFreeWeight);
-				mountLeftArmZ = Mth.lerp(mountLookBackLeft, mountLeftArmZ, -0.34f * leftFreeWeight);
-				mountLeftArmY = Mth.lerp(mountLookBackLeft, mountLeftArmY, -0.25f * leftFreeWeight);
-				mountLeftArmZOff = Mth.lerp(mountLookBackLeft, mountLeftArmZOff, 0.55f * leftFreeWeight);
-			}
+			torsoPitchTarget = Mth.lerp(mb, torsoPitchTarget, this.mountVehicleSolver.outTorsoPitch + itemTorsoPitch * 0.65f);
+			torsoRollTarget = Mth.lerp(mb, torsoRollTarget, this.mountVehicleSolver.outTorsoRoll + itemTorsoRoll * 0.65f);
+			torsoYawTarget = Mth.lerp(mb, torsoYawTarget, this.mountVehicleSolver.outTorsoYaw + itemTorsoYaw * 0.65f);
+			headPitchTarget = Mth.lerp(mb, headPitchTarget, this.mountVehicleSolver.outHeadPitch);
+			armPitchTarget = Mth.lerp(mb, armPitchTarget, this.mountVehicleSolver.outArmPitch);
+			armRollTarget = Mth.lerp(mb, armRollTarget, this.mountVehicleSolver.outArmRoll);
+			squashTarget += this.mountVehicleSolver.outSquashExtra * mb;
 
-			float mountHeadPitch = clamp(-mountTorsoPitch * 0.42f, -0.18f, 0.18f);
-			torsoPitchTarget = Mth.lerp(mb, torsoPitchTarget, mountTorsoPitch + itemTorsoPitch * 0.65f);
-			torsoRollTarget = Mth.lerp(mb, torsoRollTarget, mountTorsoRoll + itemTorsoRoll * 0.65f);
-			torsoYawTarget = Mth.lerp(mb, torsoYawTarget, mountTorsoYaw + itemTorsoYaw * 0.65f);
-			headPitchTarget = Mth.lerp(mb, headPitchTarget, mountHeadPitch);
-			armPitchTarget = Mth.lerp(mb, armPitchTarget, mountArmPitch);
-			armRollTarget = Mth.lerp(mb, armRollTarget, mountArmRoll);
-			squashTarget += mountSquashExtra * mb;
-
-			rightArmTargetXRot = Mth.lerp(mb, rightArmTargetXRot, mountRightArmX);
-			leftArmTargetXRot = Mth.lerp(mb, leftArmTargetXRot, mountLeftArmX);
-			rightArmTargetYRot = Mth.lerp(mb, rightArmTargetYRot, mountRightArmY);
-			leftArmTargetYRot = Mth.lerp(mb, leftArmTargetYRot, mountLeftArmY);
-			rightArmTargetZRot = Mth.lerp(mb, rightArmTargetZRot, mountRightArmZ);
-			leftArmTargetZRot = Mth.lerp(mb, leftArmTargetZRot, mountLeftArmZ);
+			rightArmTargetXRot = Mth.lerp(mb, rightArmTargetXRot, this.mountVehicleSolver.outRightArmX);
+			leftArmTargetXRot = Mth.lerp(mb, leftArmTargetXRot, this.mountVehicleSolver.outLeftArmX);
+			rightArmTargetYRot = Mth.lerp(mb, rightArmTargetYRot, this.mountVehicleSolver.outRightArmY);
+			leftArmTargetYRot = Mth.lerp(mb, leftArmTargetYRot, this.mountVehicleSolver.outLeftArmY);
+			rightArmTargetZRot = Mth.lerp(mb, rightArmTargetZRot, this.mountVehicleSolver.outRightArmZ);
+			leftArmTargetZRot = Mth.lerp(mb, leftArmTargetZRot, this.mountVehicleSolver.outLeftArmZ);
 			rightArmTargetXOff *= nonMountWeight;
 			leftArmTargetXOff *= nonMountWeight;
-			rightArmTargetZOff = Mth.lerp(mb, rightArmTargetZOff, mountRightArmZOff);
-			leftArmTargetZOff = Mth.lerp(mb, leftArmTargetZOff, mountLeftArmZOff);
+			rightArmTargetZOff = Mth.lerp(mb, rightArmTargetZOff, this.mountVehicleSolver.outRightArmZOff);
+			leftArmTargetZOff = Mth.lerp(mb, leftArmTargetZOff, this.mountVehicleSolver.outLeftArmZOff);
 
-			float mountLegW = mb * this.poseWeight;
-			if (vehicle instanceof AbstractBoat || vehicle instanceof AbstractMinecart) {
-				// Compact seated leg tuck inside enclosed vehicles (boats & minecarts):
-				// pull legs inward & back so they sit neatly inside the hull/cart instead of poking out in a wide V
-				float cartSeatExtraY = (vehicle instanceof AbstractMinecart) ? -1.25f : 0.0f;
-				float cartSeatExtraZ = (vehicle instanceof AbstractMinecart) ? 1.55f : 0.0f;
-				this.solvedRightLegXOff += 0.55f * mountLegW;
-				this.solvedLeftLegXOff += -0.55f * mountLegW;
-				this.solvedRightLegYOff += (-1.05f + cartSeatExtraY) * mountLegW;
-				this.solvedLeftLegYOff += (-1.05f + cartSeatExtraY) * mountLegW;
-				this.solvedRightLegZOff += (1.45f + cartSeatExtraZ) * mountLegW;
-				this.solvedLeftLegZOff += (1.45f + cartSeatExtraZ) * mountLegW;
-				this.solvedRightLegXRotDelta += 0.18f * mountLegW;
-				this.solvedLeftLegXRotDelta += 0.18f * mountLegW;
-				this.solvedRightLegYRotDelta += -0.25f * mountLegW;
-				this.solvedLeftLegYRotDelta += 0.25f * mountLegW;
-				this.solvedRightLegZRotDelta += -0.10f * mountLegW;
-				this.solvedLeftLegZRotDelta += 0.10f * mountLegW;
-			} else if (vehicle != null) {
-				// Straddle mounts (horses, pigs, striders, camels, happy ghasts, etc.): splay legs OUTWARD
-				// around the mount's actual body width so legs wrap outside its flanks instead of clipping inside.
-				float bodyHalfPx = clamp(vehicle.getBbWidth() * 8.0f, 4.5f, 16.0f);
-				float outShiftPx = clamp((bodyHalfPx - 4.0f) * 0.28f, 0.90f, 2.90f);
-				float splayZRot = clamp((bodyHalfPx - 2.0f) * 0.072f, 0.36f, 0.80f);
-				float wideFactor = smoothstep(10.0f, 16.0f, bodyHalfPx);
-				// Vanilla sets leg.xRot = -1.4137 rad (~-81 deg horizontal forward); lower down along the flanks
-				float legPitchDownDelta = Mth.lerp(wideFactor, 0.68f, 0.28f);
-
-				this.solvedRightLegXOff += -outShiftPx * mountLegW;
-				this.solvedLeftLegXOff += outShiftPx * mountLegW;
-				this.solvedRightLegXRotDelta += legPitchDownDelta * mountLegW;
-				this.solvedLeftLegXRotDelta += legPitchDownDelta * mountLegW;
-				this.solvedRightLegZRotDelta += splayZRot * mountLegW;
-				this.solvedLeftLegZRotDelta += -splayZRot * mountLegW;
-				this.solvedRightLegYRotDelta += -0.14f * mountLegW;
-				this.solvedLeftLegYRotDelta += 0.14f * mountLegW;
-			}
+			this.solvedRightLegXOff += this.mountVehicleSolver.outRightLegXOffAdd;
+			this.solvedLeftLegXOff += this.mountVehicleSolver.outLeftLegXOffAdd;
+			this.solvedRightLegYOff += this.mountVehicleSolver.outRightLegYOffAdd;
+			this.solvedLeftLegYOff += this.mountVehicleSolver.outLeftLegYOffAdd;
+			this.solvedRightLegZOff += this.mountVehicleSolver.outRightLegZOffAdd;
+			this.solvedLeftLegZOff += this.mountVehicleSolver.outLeftLegZOffAdd;
+			this.solvedRightLegXRotDelta += this.mountVehicleSolver.outRightLegXRotAdd;
+			this.solvedLeftLegXRotDelta += this.mountVehicleSolver.outLeftLegXRotAdd;
+			this.solvedRightLegYRotDelta += this.mountVehicleSolver.outRightLegYRotAdd;
+			this.solvedLeftLegYRotDelta += this.mountVehicleSolver.outLeftLegYRotAdd;
+			this.solvedRightLegZRotDelta += this.mountVehicleSolver.outRightLegZRotAdd;
+			this.solvedLeftLegZRotDelta += this.mountVehicleSolver.outLeftLegZRotAdd;
 		}
 
 		// Exact Vanilla arm cancellation (verified in 26.3 bytecode):
@@ -3424,122 +3054,6 @@ public final class HydrostatEntityState {
 		bakeDeltas(config, clampedDt);
 	}
 
-	private void projectArmOutOfBlocks(
-		Level level,
-		double shWorldX,
-		double shWorldY,
-		double shWorldZ,
-		float forwardX,
-		float forwardZ,
-		float rightX,
-		float rightZ,
-		float desiredXRot,
-		float desiredZRot,
-		boolean isRight
-	) {
-		this.antiClipOutXRot = desiredXRot;
-		this.antiClipOutZRot = desiredZRot;
-		if (level == null) {
-			return;
-		}
-
-		if (isArmPoseClear(level, shWorldX, shWorldY, shWorldZ, forwardX, forwardZ, rightX, rightZ, desiredXRot, desiredZRot)) {
-			return;
-		}
-
-		// Try resting the hand cleanly on top of a waist-high surface if headroom above is clear
-		float cosX = Mth.cos(desiredXRot);
-		float sinX = Mth.sin(desiredXRot);
-		float cosZ = Mth.cos(desiredZRot);
-		float sinZ = Mth.sin(desiredZRot);
-		float localRight = ARM_LENGTH_BLOCKS * cosX * sinZ;
-		float localFwd = -ARM_LENGTH_BLOCKS * sinX;
-		float localUp = -ARM_LENGTH_BLOCKS * cosX * cosZ;
-		double handWX = shWorldX + forwardX * localFwd + rightX * localRight;
-		double handWY = shWorldY + localUp;
-		double handWZ = shWorldZ + forwardZ * localFwd + rightZ * localRight;
-
-		double topY = this.envProbe.sampleSolidTopY(level, handWX, handWY, handWZ);
-		if (!Double.isNaN(topY) && topY <= shWorldY + 0.16 && !this.envProbe.isPointInsideSolid(level, handWX, topY + 0.14, handWZ)) {
-			float neededUp = (float) ((topY + 0.08) - shWorldY);
-			float liftAngle = clamp((neededUp - localUp) * 1.85f, 0.25f, 1.15f);
-			float candX = clamp(desiredXRot - liftAngle, -1.55f, 0.85f);
-			if (isArmPoseClear(level, shWorldX, shWorldY, shWorldZ, forwardX, forwardZ, rightX, rightZ, candX, desiredZRot)) {
-				this.antiClipOutXRot = candX;
-				this.antiClipOutZRot = desiredZRot;
-				return;
-			}
-		}
-
-		// Reposition the hand across collision-free escape directions (retracting down, outward, inward, or behind hip)
-		float outSign = isRight ? 1.0f : -1.0f;
-		// 1. Retract slightly down & outward along the wall face
-		float c1X = clamp(desiredXRot * 0.35f + 0.08f, -0.45f, 0.45f);
-		float c1Z = outSign * clamp(Math.abs(desiredZRot) + 0.28f, 0.24f, 0.72f);
-		if (isArmPoseClear(level, shWorldX, shWorldY, shWorldZ, forwardX, forwardZ, rightX, rightZ, c1X, c1Z)) {
-			this.antiClipOutXRot = c1X;
-			this.antiClipOutZRot = c1Z;
-			return;
-		}
-		// 2. Drop hand cleanly beside the hip (zero forward penetration)
-		float c2X = 0.12f;
-		float c2Z = outSign * 0.14f;
-		if (isArmPoseClear(level, shWorldX, shWorldY, shWorldZ, forwardX, forwardZ, rightX, rightZ, c2X, c2Z)) {
-			this.antiClipOutXRot = c2X;
-			this.antiClipOutZRot = c2Z;
-			return;
-		}
-		// 3. Tuck hand close to torso / slightly behind hip (escapes tight side walls and front corners)
-		float c3X = 0.36f;
-		float c3Z = outSign * 0.06f;
-		if (isArmPoseClear(level, shWorldX, shWorldY, shWorldZ, forwardX, forwardZ, rightX, rightZ, c3X, c3Z)) {
-			this.antiClipOutXRot = c3X;
-			this.antiClipOutZRot = c3Z;
-			return;
-		}
-		// 4. Fallback: pull hand cleanly back beside/behind the body
-		this.antiClipOutXRot = 0.28f;
-		this.antiClipOutZRot = outSign * 0.10f;
-	}
-
-	private boolean isArmPoseClear(
-		Level level,
-		double shWorldX,
-		double shWorldY,
-		double shWorldZ,
-		float forwardX,
-		float forwardZ,
-		float rightX,
-		float rightZ,
-		float xRot,
-		float zRot
-	) {
-		float cosX = Mth.cos(xRot);
-		float sinX = Mth.sin(xRot);
-		float cosZ = Mth.cos(zRot);
-		float sinZ = Mth.sin(zRot);
-
-		float dirRight = cosX * sinZ;
-		float dirFwd = -sinX;
-		float dirUp = -cosX * cosZ;
-
-		double midLen = ARM_LENGTH_BLOCKS * 0.62;
-		if (this.envProbe.isPointInsideSolid(
-			level,
-			shWorldX + (forwardX * dirFwd + rightX * dirRight) * midLen,
-			shWorldY + dirUp * midLen,
-			shWorldZ + (forwardZ * dirFwd + rightZ * dirRight) * midLen
-		)) {
-			return false;
-		}
-		return !this.envProbe.isPointInsideSolid(
-			level,
-			shWorldX + (forwardX * dirFwd + rightX * dirRight) * ARM_LENGTH_BLOCKS,
-			shWorldY + dirUp * ARM_LENGTH_BLOCKS,
-			shWorldZ + (forwardZ * dirFwd + rightZ * dirRight) * ARM_LENGTH_BLOCKS
-		);
-	}
-
 	void bakeDeltas(HydrostatConfig config, float dt) {
 		float w = this.poseWeight;
 		if (!config.enabled || config.globalIntensity <= 1.0e-4f || w <= 1.0e-4f) {
@@ -3557,8 +3071,8 @@ public final class HydrostatEntityState {
 		float landingLeanRad = this.landingLean.value() * w;
 		float flowLeanRad = this.parkourSolver.getFlow() * this.lastSprintFactor * 0.14f * w * bcFullBodyFree
 			* (1.0f - clamp(this.parkourSolver.getLegOverrideWeight(), 0.0f, 1.0f));
-		float bXRot = clamp((this.torsoPitch.value() + this.contextTorsoPitch.value()) * w + landingLeanRad + flowLeanRad + this.boatRowTorsoPitch * w, this.maxAllowedBackwardPitch, this.maxAllowedForwardPitch) * bcFullBodyFree;
-		float bYRot = clamp((this.torsoYawDrag.value() + this.boatRowTorsoYaw) * w, -MAX_TORSO_YAW, MAX_TORSO_YAW) * bcFullBodyFree;
+		float bXRot = clamp((this.torsoPitch.value() + this.contextTorsoPitch.value()) * w + landingLeanRad + flowLeanRad + this.mountVehicleSolver.boatRowTorsoPitch * w, this.maxAllowedBackwardPitch, this.maxAllowedForwardPitch) * bcFullBodyFree;
+		float bYRot = clamp((this.torsoYawDrag.value() + this.mountVehicleSolver.boatRowTorsoYaw) * w, -MAX_TORSO_YAW, MAX_TORSO_YAW) * bcFullBodyFree;
 		float hipZRot = clamp(this.hipRoll.value() * w, -MAX_HIP_ROLL, MAX_HIP_ROLL);
 		float bZRot = clamp((this.torsoRoll.value() + this.contextTorsoRoll.value()) * w + hipZRot, -MAX_TORSO_ROLL, MAX_TORSO_ROLL) * bcFullBodyFree;
 		float squashPx = clamp((this.verticalSquash.value() + this.landingSquash.value()) * w, MIN_SQUASH_PX, MAX_SQUASH_PX);
@@ -3620,10 +3134,10 @@ public final class HydrostatEntityState {
 		float rShDz = GroundedGaitChoreographer.shoulderDeltaZ(rx, ry, sinX, sinY, cosY);
 		this.rightArmXOffset = BetterCombatBlendMath.bakeShoulderOffsetX(bXOff, rShDx, this.rightArmProcXOff.value() * w, bcRightArmFree, twoHandedGrip, MAX_VISUAL_OFFSET_PX);
 		this.rightArmYOffset = BetterCombatBlendMath.bakeShoulderOffsetY(bYOff, rShDy, twoHandedGrip, MAX_VISUAL_OFFSET_PX);
-		this.rightArmZOffset = BetterCombatBlendMath.bakeShoulderOffsetZ(bZOff, rShDz, (this.rightArmProcZOff.value() + this.boatRowRightArmZOff) * w, bcRightArmFree, twoHandedGrip, MAX_VISUAL_OFFSET_PX);
-		this.rightArmXRot = (armPitch + bXRot * 0.25f) * rInert + (this.rightArmProcXRot.value() + this.boatRowRightArmXRot) * w * bcRightArmFree + this.rightArmVanillaCancelXRot;
-		this.rightArmYRot = (bYRot * 0.55f) * rInert + (this.rightArmProcYRot.value() + this.boatRowRightArmYRot) * w * bcRightArmFree;
-		this.rightArmZRot = (bZRot * 0.40f + armFlare) * rInert + (this.rightArmProcZRot.value() + this.boatRowRightArmZRot) * w * bcRightArmFree;
+		this.rightArmZOffset = BetterCombatBlendMath.bakeShoulderOffsetZ(bZOff, rShDz, (this.rightArmProcZOff.value() + this.mountVehicleSolver.boatRowRightArmZOff) * w, bcRightArmFree, twoHandedGrip, MAX_VISUAL_OFFSET_PX);
+		this.rightArmXRot = (armPitch + bXRot * 0.25f) * rInert + (this.rightArmProcXRot.value() + this.mountVehicleSolver.boatRowRightArmXRot) * w * bcRightArmFree + this.rightArmVanillaCancelXRot;
+		this.rightArmYRot = (bYRot * 0.55f) * rInert + (this.rightArmProcYRot.value() + this.mountVehicleSolver.boatRowRightArmYRot) * w * bcRightArmFree;
+		this.rightArmZRot = (bZRot * 0.40f + armFlare) * rInert + (this.rightArmProcZRot.value() + this.mountVehicleSolver.boatRowRightArmZRot) * w * bcRightArmFree;
 
 		float lx = SHOULDER_X_PX;
 		float ly = SHOULDER_Y_PX;
@@ -3632,10 +3146,10 @@ public final class HydrostatEntityState {
 		float lShDz = GroundedGaitChoreographer.shoulderDeltaZ(lx, ly, sinX, sinY, cosY);
 		this.leftArmXOffset = BetterCombatBlendMath.bakeShoulderOffsetX(bXOff, lShDx, this.leftArmProcXOff.value() * w, bcLeftArmFree, twoHandedGrip, MAX_VISUAL_OFFSET_PX);
 		this.leftArmYOffset = BetterCombatBlendMath.bakeShoulderOffsetY(bYOff, lShDy, twoHandedGrip, MAX_VISUAL_OFFSET_PX);
-		this.leftArmZOffset = BetterCombatBlendMath.bakeShoulderOffsetZ(bZOff, lShDz, (this.leftArmProcZOff.value() + this.boatRowLeftArmZOff) * w, bcLeftArmFree, twoHandedGrip, MAX_VISUAL_OFFSET_PX);
-		this.leftArmXRot = (armPitch + bXRot * 0.25f) * lInert + (this.leftArmProcXRot.value() + this.boatRowLeftArmXRot) * w * bcLeftArmFree + this.leftArmVanillaCancelXRot;
-		this.leftArmYRot = (bYRot * 0.55f) * lInert + (this.leftArmProcYRot.value() + this.boatRowLeftArmYRot) * w * bcLeftArmFree;
-		this.leftArmZRot = (bZRot * 0.40f - armFlare) * lInert + (this.leftArmProcZRot.value() + this.boatRowLeftArmZRot) * w * bcLeftArmFree;
+		this.leftArmZOffset = BetterCombatBlendMath.bakeShoulderOffsetZ(bZOff, lShDz, (this.leftArmProcZOff.value() + this.mountVehicleSolver.boatRowLeftArmZOff) * w, bcLeftArmFree, twoHandedGrip, MAX_VISUAL_OFFSET_PX);
+		this.leftArmXRot = (armPitch + bXRot * 0.25f) * lInert + (this.leftArmProcXRot.value() + this.mountVehicleSolver.boatRowLeftArmXRot) * w * bcLeftArmFree + this.leftArmVanillaCancelXRot;
+		this.leftArmYRot = (bYRot * 0.55f) * lInert + (this.leftArmProcYRot.value() + this.mountVehicleSolver.boatRowLeftArmYRot) * w * bcLeftArmFree;
+		this.leftArmZRot = (bZRot * 0.40f - armFlare) * lInert + (this.leftArmProcZRot.value() + this.mountVehicleSolver.boatRowLeftArmZRot) * w * bcLeftArmFree;
 
 		// Planted legs stay anchored to hip Y (bYOff) so thighs never sink inside the torso;
 		// swinging legs get full clearance for both flight arc and virtual knee tuck.
@@ -4007,307 +3521,6 @@ public final class HydrostatEntityState {
 		return 1.0f;
 	}
 
-	/**
-	 * 3D world-space wall-anchored climbing stepper: locates the climbable wall face and locks
-	 * each hand and foot onto discrete 3D rung points on that wall (just like ground foot-locking),
-	 * stepping deliberately one limb at a time while torso &amp; head glide smoothly upward.
-	 * Holding Shift freezes all 4 anchors and ignores surrounding rungs completely.
-	 */
-	private void stepClimbRungAnchors(
-		Level level,
-		double curX,
-		double curY,
-		double curZ,
-		float forwardX,
-		float forwardZ,
-		float rightX,
-		float rightZ,
-		float velY,
-		boolean shiftLocked,
-		float dt
-	) {
-		// Locate the climbable wall face at waist/knee height (curY + 0.45) so it remains valid all the way to the top lip!
-		int bx = Mth.floor(curX);
-		int bz = Mth.floor(curZ);
-		double checkY = curY + 0.45;
-		double wallX = curX + forwardX * 0.34;
-		double wallZ = curZ + forwardZ * 0.34;
-		float tanX = rightX;
-		float tanZ = rightZ;
-
-		if (level != null) {
-			boolean posXSolid = this.envProbe.isPointInsideSolid(level, bx + 1.25, checkY, bz + 0.5);
-			boolean negXSolid = this.envProbe.isPointInsideSolid(level, bx - 0.25, checkY, bz + 0.5);
-			boolean posZSolid = this.envProbe.isPointInsideSolid(level, bx + 0.5, checkY, bz + 1.25);
-			boolean negZSolid = this.envProbe.isPointInsideSolid(level, bx + 0.5, checkY, bz - 0.25);
-
-			// Pick the backing wall most aligned with the player's facing direction (or any single backing wall)
-			float bestDot = -2.0f;
-			int bestDir = -1;
-			if (posXSolid && forwardX > bestDot) {
-				bestDot = forwardX;
-				bestDir = 0;
-			}
-			if (negXSolid && -forwardX > bestDot) {
-				bestDot = -forwardX;
-				bestDir = 1;
-			}
-			if (posZSolid && forwardZ > bestDot) {
-				bestDot = forwardZ;
-				bestDir = 2;
-			}
-			if (negZSolid && -forwardZ > bestDot) {
-				bestDir = 3;
-			}
-
-			this.hasClimbBackingWall = bestDir != -1;
-			if (bestDir == 0) {
-				wallX = bx + 0.90;
-				wallZ = clamp((float) curZ, bz + 0.22f, bz + 0.78f);
-				this.climbWallNormalX = -1.0f;
-				this.climbWallNormalZ = 0.0f;
-			} else if (bestDir == 1) {
-				wallX = bx + 0.10;
-				wallZ = clamp((float) curZ, bz + 0.22f, bz + 0.78f);
-				this.climbWallNormalX = 1.0f;
-				this.climbWallNormalZ = 0.0f;
-			} else if (bestDir == 2) {
-				wallX = clamp((float) curX, bx + 0.22f, bx + 0.78f);
-				wallZ = bz + 0.90;
-				this.climbWallNormalX = 0.0f;
-				this.climbWallNormalZ = -1.0f;
-			} else if (bestDir == 3) {
-				wallX = clamp((float) curX, bx + 0.22f, bx + 0.78f);
-				wallZ = bz + 0.10;
-				this.climbWallNormalX = 0.0f;
-				this.climbWallNormalZ = 1.0f;
-			} else {
-				// Freestanding climbable (scaffolding / hanging vines): track smoothly ahead of player with zero block-grid snap
-				wallX = curX + forwardX * 0.28;
-				wallZ = curZ + forwardZ * 0.28;
-				this.climbWallNormalX = -forwardX;
-				this.climbWallNormalZ = -forwardZ;
-			}
-			// Always use the wall-facing right vector (normalZ, -normalX) so right hand stays on the right rail even when looking back!
-			if (this.hasClimbBackingWall) {
-				tanX = this.climbWallNormalZ;
-				tanZ = -this.climbWallNormalX;
-			} else if (tanX * rightX + tanZ * rightZ < 0.0f) {
-				tanX = -tanX;
-				tanZ = -tanZ;
-			}
-		}
-
-		this.climbWallCenterX = wallX;
-		this.climbWallCenterZ = wallZ;
-
-		double idealRHandX = wallX + tanX * 0.22;
-		double idealRHandZ = wallZ + tanZ * 0.22;
-		double idealLHandX = wallX - tanX * 0.22;
-		double idealLHandZ = wallZ - tanZ * 0.22;
-		double idealRFootX = wallX + tanX * 0.16;
-		double idealRFootZ = wallZ + tanZ * 0.16;
-		double idealLFootX = wallX - tanX * 0.16;
-		double idealLFootZ = wallZ - tanZ * 0.16;
-
-		if (!this.climbAnchorsInit) {
-			// Staggered 1-block holds: right side at block tops (integer Y), left side at block middles (Y + 0.5)
-			this.climbRHandX = idealRHandX;
-			this.climbRHandY = quantizeRightHoldY(curY + 1.65);
-			this.climbRHandZ = idealRHandZ;
-			this.climbLHandX = idealLHandX;
-			this.climbLHandY = quantizeLeftHoldY(curY + 1.25);
-			this.climbLHandZ = idealLHandZ;
-			this.climbRFootX = idealRFootX;
-			this.climbRFootY = quantizeRightHoldY(curY + 0.05);
-			this.climbRFootZ = idealRFootZ;
-			this.climbLFootX = idealLFootX;
-			this.climbLFootY = quantizeLeftHoldY(curY + 0.45);
-			this.climbLFootZ = idealLFootZ;
-			this.climbRHandStepping = false;
-			this.climbLHandStepping = false;
-			this.climbRFootStepping = false;
-			this.climbLFootStepping = false;
-			this.climbRHandProg = 1.0f;
-			this.climbLHandProg = 1.0f;
-			this.climbRFootProg = 1.0f;
-			this.climbLFootProg = 1.0f;
-			this.climbAnchorsInit = true;
-			return;
-		}
-
-		// Mirror's Edge snappy hold-to-hold snap (~0.09s) so limbs stay locked onto their holds while torso & head glide smoothly
-		float stepRate = 1.0f / 0.09f;
-
-		if (this.climbRHandStepping) {
-			this.climbRHandProg += dt * stepRate;
-			if (this.climbRHandProg >= 1.0f) {
-				this.climbRHandProg = 1.0f;
-				this.climbRHandStepping = false;
-				this.climbRHandX = this.climbRHandTargetX;
-				this.climbRHandY = this.climbRHandTargetY;
-				this.climbRHandZ = this.climbRHandTargetZ;
-			} else {
-				interpClimbHold(this.climbRHandProg, this.climbRHandStartX, this.climbRHandStartY, this.climbRHandStartZ, this.climbRHandTargetX, this.climbRHandTargetY, this.climbRHandTargetZ);
-				this.climbRHandX = this.climbInterpX;
-				this.climbRHandY = this.climbInterpY;
-				this.climbRHandZ = this.climbInterpZ;
-			}
-		}
-		if (this.climbLHandStepping) {
-			this.climbLHandProg += dt * stepRate;
-			if (this.climbLHandProg >= 1.0f) {
-				this.climbLHandProg = 1.0f;
-				this.climbLHandStepping = false;
-				this.climbLHandX = this.climbLHandTargetX;
-				this.climbLHandY = this.climbLHandTargetY;
-				this.climbLHandZ = this.climbLHandTargetZ;
-			} else {
-				interpClimbHold(this.climbLHandProg, this.climbLHandStartX, this.climbLHandStartY, this.climbLHandStartZ, this.climbLHandTargetX, this.climbLHandTargetY, this.climbLHandTargetZ);
-				this.climbLHandX = this.climbInterpX;
-				this.climbLHandY = this.climbInterpY;
-				this.climbLHandZ = this.climbInterpZ;
-			}
-		}
-		if (this.climbRFootStepping) {
-			this.climbRFootProg += dt * stepRate;
-			if (this.climbRFootProg >= 1.0f) {
-				this.climbRFootProg = 1.0f;
-				this.climbRFootStepping = false;
-				this.climbRFootX = this.climbRFootTargetX;
-				this.climbRFootY = this.climbRFootTargetY;
-				this.climbRFootZ = this.climbRFootTargetZ;
-			} else {
-				interpClimbHold(this.climbRFootProg, this.climbRFootStartX, this.climbRFootStartY, this.climbRFootStartZ, this.climbRFootTargetX, this.climbRFootTargetY, this.climbRFootTargetZ);
-				this.climbRFootX = this.climbInterpX;
-				this.climbRFootY = this.climbInterpY;
-				this.climbRFootZ = this.climbInterpZ;
-			}
-		}
-		if (this.climbLFootStepping) {
-			this.climbLFootProg += dt * stepRate;
-			if (this.climbLFootProg >= 1.0f) {
-				this.climbLFootProg = 1.0f;
-				this.climbLFootStepping = false;
-				this.climbLFootX = this.climbLFootTargetX;
-				this.climbLFootY = this.climbLFootTargetY;
-				this.climbLFootZ = this.climbLFootTargetZ;
-			} else {
-				interpClimbHold(this.climbLFootProg, this.climbLFootStartX, this.climbLFootStartY, this.climbLFootStartZ, this.climbLFootTargetX, this.climbLFootTargetY, this.climbLFootTargetZ);
-				this.climbLFootX = this.climbInterpX;
-				this.climbLFootY = this.climbInterpY;
-				this.climbLFootZ = this.climbInterpZ;
-			}
-		}
-
-		// Shift locks onto current 3D wall holds and ignores all other holds around
-		if (shiftLocked) {
-			return;
-		}
-
-		// Pure distance-from-body triggering (Mirror's Edge style, 2-block spacing per side = 1-block left/right stagger):
-		// Each limb stays tightly coupled to its hold (right = even Y: 0,2,4...; left = odd Y: 1,3,5...)
-		// until it stretches too far from the body, then snaps fast to the next hold 2 blocks ahead.
-		double travelBias = clamp(velY * 0.35f, -0.75f, 0.75f);
-		double handIdealY = curY + 1.45;
-		double footIdealY = curY + 0.25;
-		double maxHoldStretch = 1.08;
-		double maxHorizStretchSq = 0.60 * 0.60;
-
-		boolean rHandHorizFar = (sq(this.climbRHandX - idealRHandX) + sq(this.climbRHandZ - idealRHandZ)) > maxHorizStretchSq;
-		if (!this.climbRHandStepping && (Math.abs(this.climbRHandY - handIdealY) > maxHoldStretch || rHandHorizFar)) {
-			double targetY = quantizeRightHoldY(handIdealY + travelBias);
-			if (Math.abs(targetY - this.climbRHandY) >= 1.50 || rHandHorizFar) {
-				this.climbRHandStartX = this.climbRHandX;
-				this.climbRHandStartY = this.climbRHandY;
-				this.climbRHandStartZ = this.climbRHandZ;
-				this.climbRHandTargetX = idealRHandX;
-				this.climbRHandTargetY = rHandHorizFar ? this.climbRHandY : targetY;
-				this.climbRHandTargetZ = idealRHandZ;
-				this.climbRHandProg = 0.0f;
-				this.climbRHandStepping = true;
-			}
-		}
-		boolean lHandHorizFar = (sq(this.climbLHandX - idealLHandX) + sq(this.climbLHandZ - idealLHandZ)) > maxHorizStretchSq;
-		if (!this.climbLHandStepping && (Math.abs(this.climbLHandY - handIdealY) > maxHoldStretch || lHandHorizFar)) {
-			double targetY = quantizeLeftHoldY(handIdealY + travelBias);
-			if (Math.abs(targetY - this.climbLHandY) >= 1.50 || lHandHorizFar) {
-				this.climbLHandStartX = this.climbLHandX;
-				this.climbLHandStartY = this.climbLHandY;
-				this.climbLHandStartZ = this.climbLHandZ;
-				this.climbLHandTargetX = idealLHandX;
-				this.climbLHandTargetY = lHandHorizFar ? this.climbLHandY : targetY;
-				this.climbLHandTargetZ = idealLHandZ;
-				this.climbLHandProg = 0.0f;
-				this.climbLHandStepping = true;
-			}
-		}
-
-		boolean rFootHorizFar = (sq(this.climbRFootX - idealRFootX) + sq(this.climbRFootZ - idealRFootZ)) > maxHorizStretchSq;
-		if (!this.climbRFootStepping && (Math.abs(this.climbRFootY - footIdealY) > maxHoldStretch || rFootHorizFar)) {
-			double targetY = quantizeRightHoldY(footIdealY + travelBias);
-			if (Math.abs(targetY - this.climbRFootY) >= 1.50 || rFootHorizFar) {
-				this.climbRFootStartX = this.climbRFootX;
-				this.climbRFootStartY = this.climbRFootY;
-				this.climbRFootStartZ = this.climbRFootZ;
-				this.climbRFootTargetX = idealRFootX;
-				this.climbRFootTargetY = rFootHorizFar ? this.climbRFootY : targetY;
-				this.climbRFootTargetZ = idealRFootZ;
-				this.climbRFootProg = 0.0f;
-				this.climbRFootStepping = true;
-			}
-		}
-		boolean lFootHorizFar = (sq(this.climbLFootX - idealLFootX) + sq(this.climbLFootZ - idealLFootZ)) > maxHorizStretchSq;
-		if (!this.climbLFootStepping && (Math.abs(this.climbLFootY - footIdealY) > maxHoldStretch || lFootHorizFar)) {
-			double targetY = quantizeLeftHoldY(footIdealY + travelBias);
-			if (Math.abs(targetY - this.climbLFootY) >= 1.50 || lFootHorizFar) {
-				this.climbLFootStartX = this.climbLFootX;
-				this.climbLFootStartY = this.climbLFootY;
-				this.climbLFootStartZ = this.climbLFootZ;
-				this.climbLFootTargetX = idealLFootX;
-				this.climbLFootTargetY = lFootHorizFar ? this.climbLFootY : targetY;
-				this.climbLFootTargetZ = idealLFootZ;
-				this.climbLFootProg = 0.0f;
-				this.climbLFootStepping = true;
-			}
-		}
-	}
-
-	private float resolveMinecartAxisYaw(Level level, AbstractMinecart minecart, float horizSpeed) {
-		if (horizSpeed > 0.35f) {
-			return (float) Math.toDegrees(Math.atan2(-this.filteredVelX, this.filteredVelZ));
-		}
-		if (level != null) {
-			int bx = Mth.floor(minecart.getX());
-			int by = Mth.floor(minecart.getY());
-			int bz = Mth.floor(minecart.getZ());
-			BlockState railState = level.getBlockState(this.scratchBlockPos.set(bx, by, bz));
-			if (!(railState.getBlock() instanceof BaseRailBlock)) {
-				railState = level.getBlockState(this.scratchBlockPos.set(bx, by - 1, bz));
-			}
-			if (railState.getBlock() instanceof BaseRailBlock railBlock) {
-				RailShape shape = railState.getValue(railBlock.getShapeProperty());
-				return switch (shape) {
-					case NORTH_SOUTH, ASCENDING_NORTH, ASCENDING_SOUTH -> 0.0f;
-					case EAST_WEST, ASCENDING_EAST, ASCENDING_WEST -> 90.0f;
-					case NORTH_EAST, SOUTH_WEST -> 45.0f;
-					case NORTH_WEST, SOUTH_EAST -> 135.0f;
-				};
-			}
-		}
-		return Mth.wrapDegrees(minecart.getYRot() + 90.0f);
-	}
-
-	private static double quantizeRightHoldY(double worldY) {
-		// 1 hold every 2 blocks on right side (..., 0.0, 2.0, 4.0, ...)
-		return Math.round(worldY * 0.5) * 2.0;
-	}
-
-	private static double quantizeLeftHoldY(double worldY) {
-		// 1 hold every 2 blocks on left side, staggered 1 block from right (..., 1.0, 3.0, 5.0, ...)
-		return Math.floor(worldY * 0.5) * 2.0 + 1.0;
-	}
-
 	private MuscleJoint registerJoint(float minLimit, float maxLimit) {
 		MuscleJoint joint = new MuscleJoint(minLimit, maxLimit);
 		this.allJoints[this.registeredJointCount++] = joint;
@@ -4343,23 +3556,7 @@ public final class HydrostatEntityState {
 		this.wasMounted = avatar.isPassenger();
 		this.wasVehicleOnGround = true;
 		this.mountedBlend = this.wasMounted ? 1.0f : 0.0f;
-		this.mountRidePhase = 0.0f;
-		this.mountMinecartYawDeg = bodyRotDeg;
-		this.hasMinecartYaw = false;
-		this.prevMountVelFwd = 0.0f;
-		this.cartBrakeImpulseCooldown = 0.0f;
-		this.boatRowRightBlend = 0.0f;
-		this.boatRowLeftBlend = 0.0f;
-		this.boatRowTorsoPitch = 0.0f;
-		this.boatRowTorsoYaw = 0.0f;
-		this.boatRowRightArmXRot = 0.0f;
-		this.boatRowRightArmYRot = 0.0f;
-		this.boatRowRightArmZRot = 0.0f;
-		this.boatRowRightArmZOff = 0.0f;
-		this.boatRowLeftArmXRot = 0.0f;
-		this.boatRowLeftArmYRot = 0.0f;
-		this.boatRowLeftArmZRot = 0.0f;
-		this.boatRowLeftArmZOff = 0.0f;
+		this.mountVehicleSolver.reset(bodyRotDeg);
 		this.wasFootGroundActive = onGround && !this.wasInWater && !this.wasMounted;
 		this.wasJumpTakeoff = false;
 		this.hasTakeoffPoint = false;
@@ -4371,14 +3568,13 @@ public final class HydrostatEntityState {
 		this.waterFootBlend = this.wasInWater ? 0.0f : 1.0f;
 		this.waterTreadBlend = 0.0f;
 		this.wadeBlend = 0.0f;
+		this.swimCrawlSolver.reset();
 		this.smoothSwimBlend = 0.0f;
 		this.smoothSwimPitchDeg = 0.0f;
 		this.swimBankRollDeg = 0.0f;
 		this.swimStrokePhase = 0.0f;
 		this.swimWallUpright = 0.0f;
-		this.swimFloorFlatten = 0.0f;
 		this.swimCeilingDropBlocks = 0.0f;
-		this.smoothCrawlWeight = 0.0f;
 		this.activeCrawlBlend = 0.0f;
 		this.crawlPhase = 0.0f;
 		this.climbBlend = 0.0f;
@@ -4391,12 +3587,7 @@ public final class HydrostatEntityState {
 		this.climbBodyYawDeltaDeg = 0.0f;
 		this.climbHeadYawCompRad = 0.0f;
 		this.smoothClimbHeadYawRad = 0.0f;
-		this.hasClimbBackingWall = false;
-		this.climbAnchorsInit = false;
-		this.climbRHandStepping = false;
-		this.climbLHandStepping = false;
-		this.climbRFootStepping = false;
-		this.climbLFootStepping = false;
+		this.climbRungSolver.reset();
 		this.groundedLegBlend = 0.0f;
 		this.airborneLegBlend = 0.0f;
 		this.proceduralArmBlend = 0.0f;
@@ -4409,8 +3600,7 @@ public final class HydrostatEntityState {
 		this.rightArmInertiaBlend = HeldToolChoreographer.getInertiaWeight(initRightCat, initSwing == HumanoidArm.RIGHT);
 		this.leftArmInertiaBlend = HeldToolChoreographer.getInertiaWeight(initLeftCat, initSwing == HumanoidArm.LEFT);
 		this.prevSwingAnimation = renderState.swingAnimation;
-		this.rightWallAnchorActive = false;
-		this.leftWallAnchorActive = false;
+		this.limbIkSolver.reset();
 		this.rightArmVanillaCancelXRot = 0.0f;
 		this.leftArmVanillaCancelXRot = 0.0f;
 		this.rightArmPoseTransX = 0.0f;
@@ -4592,11 +3782,11 @@ public final class HydrostatEntityState {
 
 	private void clearDeltas() {
 		this.hasActiveDeltas = false;
+		this.swimCrawlSolver.reset();
 		this.smoothSwimBlend = 0.0f;
 		this.smoothSwimPitchDeg = 0.0f;
 		this.swimBankRollDeg = 0.0f;
 		this.swimWallUpright = 0.0f;
-		this.swimFloorFlatten = 0.0f;
 		this.swimCeilingDropBlocks = 0.0f;
 		this.activeCrawlBlend = 0.0f;
 		this.smoothElytraBlend = 0.0f;
@@ -4658,225 +3848,6 @@ public final class HydrostatEntityState {
 		this.leftLegXRot = 0.0f;
 		this.leftLegYRot = 0.0f;
 		this.leftLegZRot = 0.0f;
-	}
-
-	private static double sq(double v) {
-		return v * v;
-	}
-
-	private void solveGroundedLegIk(
-		float hipXSignPx,
-		float localRightBlocks,
-		float localFwdBlocks,
-		float relUpBlocks,
-		float crouchModelYOffsetPx,
-		float effectiveHipShiftXPx,
-		float crouchHipZPx,
-		boolean isCrouching,
-		float legXPivotShare,
-		float maxLegXPivot,
-		float fwdPivotShare,
-		float backPivotShare,
-		float scoopLeadPx,
-		float landingKneeFwdPx,
-		float kneeTuckZPx,
-		float kneeTuckYPx,
-		float maxLegZFwdPivot,
-		float maxLegZBackPivot,
-		float maxLegXRotAsin,
-		float maxLegZRotAsin
-	) {
-		float footModelX = -localRightBlocks * BLOCKS_TO_MODEL_PX;
-		float footModelZ = -localFwdBlocks * BLOCKS_TO_MODEL_PX;
-		float footModelY = 24.0f - crouchModelYOffsetPx - relUpBlocks * BLOCKS_TO_MODEL_PX;
-
-		float dxPx = footModelX - (hipXSignPx + effectiveHipShiftXPx);
-		float dzPx = footModelZ - crouchHipZPx;
-		float legXOff = clamp(effectiveHipShiftXPx + dxPx * legXPivotShare, -maxLegXPivot, maxLegXPivot);
-		float baseZOff = dzPx < 0.0f ? (dzPx * fwdPivotShare) : (dzPx * backPivotShare);
-		float legZOff = isCrouching
-			? clamp(-MAX_VISUAL_OFFSET_PX + (footModelZ - 2.0f) * 0.12f, -MAX_VISUAL_OFFSET_PX, -2.6f)
-			: clamp(baseZOff + scoopLeadPx - landingKneeFwdPx + kneeTuckZPx, -maxLegZFwdPivot, maxLegZBackPivot);
-		float remX = footModelX - (hipXSignPx + legXOff);
-		float remZ = dzPx - legZOff;
-		float legXRot = (float) Math.asin(clamp(remZ / LEG_LENGTH_PX, -maxLegXRotAsin, maxLegXRotAsin));
-		float legZRot = (float) -Math.asin(clamp(remX / LEG_LENGTH_PX, -maxLegZRotAsin, maxLegZRotAsin));
-		float vertProj = LEG_LENGTH_PX * Mth.cos(legXRot) * Mth.cos(legZRot);
-		float legYOff = clamp((footModelY - vertProj) - 12.0f + kneeTuckYPx, -MAX_VISUAL_OFFSET_PX, MAX_VISUAL_OFFSET_PX);
-
-		this.legIkOutXOff = legXOff;
-		this.legIkOutYOff = legYOff;
-		this.legIkOutZOff = legZOff;
-		this.legIkOutXRot = legXRot;
-		this.legIkOutZRot = legZRot;
-	}
-
-	private void solveClimbLegIk(
-		double footX,
-		double safeFootY,
-		double footZ,
-		double curX,
-		double curY,
-		double curZ,
-		float climbFwdX,
-		float climbFwdZ,
-		float climbRightX,
-		float climbRightZ,
-		float sideSign,
-		float stepArc,
-		float maxFootDownY
-	) {
-		float fwdPx = (float) ((footX - curX) * climbFwdX + (footZ - curZ) * climbFwdZ) * BLOCKS_TO_MODEL_PX;
-		float rightPx = (float) ((footX - curX) * climbRightX + (footZ - curZ) * climbRightZ) * BLOCKS_TO_MODEL_PX;
-		float upPx = clamp((float) ((safeFootY - curY) * BLOCKS_TO_MODEL_PX), -4.0f, 9.5f);
-
-		float hipX = -sideSign * HIP_HALF_WIDTH_PX;
-		float footDx = clamp(-rightPx - hipX, -6.5f, 6.5f);
-		float footDz = clamp(-fwdPx, -8.5f, 5.5f);
-		float zOff = clamp(footDz * 0.35f - upPx * 0.16f - stepArc * 0.85f, -3.1f, 1.2f);
-		float xRot = clamp((float) Math.asin(clamp((footDz - zOff) / LEG_LENGTH_PX, -0.82f, 0.72f)) - upPx * 0.055f - stepArc * 0.22f, -1.02f, 0.48f);
-		float zRot = clamp((float) -Math.asin(clamp(footDx / LEG_LENGTH_PX, -0.42f, 0.42f)) + sideSign * (0.08f + stepArc * 0.10f), -0.45f, 0.45f);
-		float yOff = clamp(-upPx * 0.48f - stepArc * 0.90f, -3.4f, maxFootDownY);
-
-		this.legIkOutZOff = zOff;
-		this.legIkOutXRot = xRot;
-		this.legIkOutZRot = zRot;
-		this.legIkOutYOff = yOff;
-	}
-
-	private float solveWallHandIk(
-		boolean right,
-		float nonSwimWeight,
-		boolean emptyFree,
-		float horizSpeed,
-		float ctxScale,
-		double curX,
-		double curY,
-		double curZ,
-		float forwardX,
-		float forwardZ,
-		float rightX,
-		float rightZ,
-		float armTargetXRot,
-		float armTargetZRot,
-		float armTargetXOff,
-		float armTargetZOff
-	) {
-		this.wallIkOutXRot = armTargetXRot;
-		this.wallIkOutZRot = armTargetZRot;
-		this.wallIkOutXOff = armTargetXOff;
-		this.wallIkOutZOff = armTargetZOff;
-
-		boolean anchorActive = right ? this.rightWallAnchorActive : this.leftWallAnchorActive;
-		boolean hasSideWall = right ? this.envProbe.hasRightWall : this.envProbe.hasLeftWall;
-		float sideWallDist = right ? this.envProbe.rightWallDist : this.envProbe.leftWallDist;
-		float wallDistGate = anchorActive ? 0.80f : 0.64f;
-		float wallSpeedGate = anchorActive ? 4.2f : 3.4f;
-		boolean wantWall = nonSwimWeight > 0.40f
-			&& this.climbBlend < 0.20f
-			&& emptyFree
-			&& ((hasSideWall && sideWallDist < wallDistGate)
-				|| (this.envProbe.hasFrontWall && this.envProbe.frontWallDist < wallDistGate && horizSpeed < wallSpeedGate));
-
-		if (!wantWall) {
-			if (right) {
-				this.rightWallAnchorActive = false;
-			} else {
-				this.leftWallAnchorActive = false;
-			}
-			return 0.0f;
-		}
-
-		boolean useFront = this.envProbe.hasFrontWall
-			&& horizSpeed < wallSpeedGate
-			&& (!hasSideWall || this.envProbe.frontWallDist < sideWallDist + 0.08f);
-
-		double targetHitX = useFront ? this.envProbe.frontWallHitX : (right ? this.envProbe.rightWallHitX : this.envProbe.leftWallHitX);
-		double targetHitY = useFront ? this.envProbe.frontWallHitY : (right ? this.envProbe.rightWallHitY : this.envProbe.leftWallHitY);
-		double targetHitZ = useFront ? this.envProbe.frontWallHitZ : (right ? this.envProbe.rightWallHitZ : this.envProbe.leftWallHitZ);
-		float prox = useFront
-			? this.envProbe.frontWallProximity * (1.0f - clamp(horizSpeed / wallSpeedGate, 0.0f, 1.0f))
-			: (right ? this.envProbe.rightWallProximity : this.envProbe.leftWallProximity);
-
-		double anchorX = right ? this.rightWallAnchorX : this.leftWallAnchorX;
-		double anchorY = right ? this.rightWallAnchorY : this.leftWallAnchorY;
-		double anchorZ = right ? this.rightWallAnchorZ : this.leftWallAnchorZ;
-		if (!anchorActive || (sq(targetHitX - anchorX) + sq(targetHitY - anchorY) + sq(targetHitZ - anchorZ)) > 0.34 * 0.34) {
-			anchorX = targetHitX;
-			anchorY = targetHitY;
-			anchorZ = targetHitZ;
-			if (right) {
-				this.rightWallAnchorX = anchorX;
-				this.rightWallAnchorY = anchorY;
-				this.rightWallAnchorZ = anchorZ;
-				this.rightWallAnchorActive = true;
-			} else {
-				this.leftWallAnchorX = anchorX;
-				this.leftWallAnchorY = anchorY;
-				this.leftWallAnchorZ = anchorZ;
-				this.leftWallAnchorActive = true;
-			}
-		}
-
-		float sideSign = right ? 1.0f : -1.0f;
-		float wallBlend = clamp(prox * ctxScale * nonSwimWeight, 0.0f, 1.0f);
-		float shWorldX = (float) (curX + sideSign * rightX * (SHOULDER_X_PX / BLOCKS_TO_MODEL_PX));
-		float shWorldY = (float) (curY + SHOULDER_HEIGHT_BLOCKS);
-		float shWorldZ = (float) (curZ + sideSign * rightZ * (SHOULDER_X_PX / BLOCKS_TO_MODEL_PX));
-
-		float dWX = (float) (anchorX - shWorldX);
-		float dWY = (float) (anchorY - shWorldY);
-		float dWZ = (float) (anchorZ - shWorldZ);
-
-		float localFwdPx = (dWX * forwardX + dWZ * forwardZ) * BLOCKS_TO_MODEL_PX;
-		float localRightPx = (dWX * rightX + dWZ * rightZ) * BLOCKS_TO_MODEL_PX;
-		float localDownPx = -dWY * BLOCKS_TO_MODEL_PX;
-
-		float vx = -localRightPx;
-		float vy = localDownPx;
-		float vz = -localFwdPx;
-
-		if (useFront) {
-			float safeFwdPx = clamp(localFwdPx - 1.85f, 1.4f, ARM_LENGTH_PX * 0.78f);
-			vz = -safeFwdPx;
-			float remSq = Math.max(4.0f, ARM_LENGTH_PX * ARM_LENGTH_PX - safeFwdPx * safeFwdPx);
-			float remLen = Mth.sqrt(remSq);
-			vx = -sideSign * remLen * 0.38f;
-			vy = remLen * 0.92f;
-		} else if (Math.abs(vx) < ARM_LENGTH_PX * 0.85f) {
-			float safeSide = Math.copySign(Math.max(1.4f, Math.abs(vx) - 1.6f), vx);
-			vx = safeSide;
-			float neededTangent = Mth.sqrt(Math.max(1.0f, ARM_LENGTH_PX * ARM_LENGTH_PX - vx * vx));
-			float curTangent = Mth.sqrt(vy * vy + vz * vz);
-			if (curTangent < neededTangent) {
-				vz = -neededTangent * 0.62f;
-				vy = neededTangent * 0.78f;
-			}
-		}
-
-		float len = Mth.sqrt(vx * vx + vy * vy + vz * vz);
-		if (len > 1.0e-3f) {
-			float ux = vx / len;
-			float uy = vy / len;
-			float uz = vz / len;
-			float ikXRot = (float) Math.asin(clamp(uz, -0.92f, 0.92f));
-			float ikZRot = right
-				? clamp((float) Math.atan2(-ux, uy), -0.35f, 1.35f)
-				: clamp((float) Math.atan2(-ux, uy), -1.35f, 0.35f);
-			this.wallIkOutXRot = Mth.lerp(wallBlend, armTargetXRot, ikXRot);
-			this.wallIkOutZRot = Mth.lerp(wallBlend, armTargetZRot, ikZRot);
-			this.wallIkOutXOff = armTargetXOff + (useFront ? 0.0f : -sideSign * 0.35f) * wallBlend;
-			this.wallIkOutZOff = armTargetZOff + (useFront ? 0.55f : -0.25f) * wallBlend;
-		}
-		return wallBlend;
-	}
-
-	private void interpClimbHold(float prog, double startX, double startY, double startZ, double targetX, double targetY, double targetZ) {
-		float s = HydrostatMath.smooth01(prog);
-		float offWall = Mth.sin(prog * Mth.PI) * 0.10f;
-		this.climbInterpX = Mth.lerp(s, startX, targetX) + this.climbWallNormalX * offWall;
-		this.climbInterpY = Mth.lerp(s, startY, targetY);
-		this.climbInterpZ = Mth.lerp(s, startZ, targetZ) + this.climbWallNormalZ * offWall;
 	}
 
 	private static float safeSin(float rad) {

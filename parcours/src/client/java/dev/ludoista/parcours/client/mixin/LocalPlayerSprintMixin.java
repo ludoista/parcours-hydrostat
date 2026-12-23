@@ -1,6 +1,6 @@
 package dev.ludoista.parcours.client.mixin;
 
-import dev.ludoista.parcours.client.ParkourClientInputController;
+import dev.ludoista.parcours.client.input.ParkourClientInputController;
 import dev.ludoista.parcours.client.compat.FlashbackParcoursCompat;
 import dev.ludoista.parcours.state.CatState;
 import dev.ludoista.parcours.state.ParkourActor;
@@ -111,7 +111,7 @@ public abstract class LocalPlayerSprintMixin {
 			cir.setReturnValue(false);
 			return;
 		}
-		if ((state.vaultActiveTicks > 0 || state.stepHeightTicks > 0 || state.catState == CatState.CLIMBING)
+		if ((state.vault.vaultActiveTicks > 0 || state.vault.stepHeightTicks > 0 || state.cat.state == CatState.CLIMBING)
 			&& this.isSprintingPossible(self.getAbilities().flying)
 			&& this.input.hasForwardImpulse()) {
 			cir.setReturnValue(false);

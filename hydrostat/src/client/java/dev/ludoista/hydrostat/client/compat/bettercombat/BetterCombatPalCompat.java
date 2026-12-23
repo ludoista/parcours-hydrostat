@@ -1,7 +1,7 @@
 package dev.ludoista.hydrostat.client.compat.bettercombat;
 
 import dev.ludoista.hydrostat.client.HydrostatClient;
-import dev.ludoista.hydrostat.client.physics.HydrostatMath;
+import dev.ludoista.hydrostat.client.physics.math.HydrostatMath;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;

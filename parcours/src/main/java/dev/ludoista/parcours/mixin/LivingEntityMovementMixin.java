@@ -1,10 +1,10 @@
 package dev.ludoista.parcours.mixin;
 
-import dev.ludoista.parcours.bar.PoleAction;
-import dev.ludoista.parcours.physics.CatAction;
+import dev.ludoista.parcours.physics.bar.PoleAction;
+import dev.ludoista.parcours.physics.ledge.CatAction;
 import dev.ludoista.parcours.physics.FlowMotor;
-import dev.ludoista.parcours.physics.RollAction;
-import dev.ludoista.parcours.physics.WallRunAction;
+import dev.ludoista.parcours.physics.ground.RollAction;
+import dev.ludoista.parcours.physics.wall.WallRunAction;
 import dev.ludoista.parcours.state.CatState;
 import dev.ludoista.parcours.state.ParkourActor;
 import dev.ludoista.parcours.state.ParkourState;
@@ -35,10 +35,10 @@ public abstract class LivingEntityMovementMixin {
 			return;
 		}
 		ParkourState state = ((ParkourActor) player).parcours$getState();
-		if (state.stepHeightTicks > 0
-			&& state.tempStepHeight > cir.getReturnValueF()
-			&& player.getY() < state.obstacleTopY - 0.05) {
-			cir.setReturnValue(state.tempStepHeight);
+		if (state.vault.stepHeightTicks > 0
+			&& state.vault.tempStepHeight > cir.getReturnValueF()
+			&& player.getY() < state.vault.obstacleTopY - 0.05) {
+			cir.setReturnValue(state.vault.tempStepHeight);
 		}
 	}
 
@@ -46,7 +46,7 @@ public abstract class LivingEntityMovementMixin {
 	private void parcours$suppressVanillaJumpDuringVault(CallbackInfo ci) {
 		if ((Object) this instanceof Player player && (!player.level().isClientSide() || player.isLocalPlayer())) {
 			ParkourState state = ((ParkourActor) player).parcours$getState();
-			if (state.suppressJumpTicks > 0) {
+			if (state.vault.suppressJumpTicks > 0) {
 				ci.cancel();
 			}
 		}
@@ -88,7 +88,7 @@ public abstract class LivingEntityMovementMixin {
 		boolean eligible = state.rollUnder.rollActive || RollAction.canTriggerRoll(
 			armed,
 			FlowMotor.isBypassed(player),
-			state.catState != CatState.NONE,
+			state.cat.state != CatState.NONE,
 			state.slide.active,
 			false,
 			effectiveDrop,
@@ -169,14 +169,14 @@ public abstract class LivingEntityMovementMixin {
 				return;
 			}
 		}
-		if (state.catState != CatState.HANGING) {
+		if (state.cat.state != CatState.HANGING) {
 			return;
 		}
-		float fnLenSq = state.catWallNormalX * state.catWallNormalX + state.catWallNormalZ * state.catWallNormalZ;
+		float fnLenSq = state.cat.wallNormalX * state.cat.wallNormalX + state.cat.wallNormalZ * state.cat.wallNormalZ;
 		if (fnLenSq < 1.0e-4f) {
 			return;
 		}
-		float wallFacingYaw = CatAction.computeWallFacingYaw(state.catWallNormalX, state.catWallNormalZ);
+		float wallFacingYaw = CatAction.computeWallFacingYaw(state.cat.wallNormalX, state.cat.wallNormalZ);
 		float diff = Mth.wrapDegrees(wallFacingYaw - player.yBodyRot);
 		if (Math.abs(diff) <= 0.5f) {
 			player.yBodyRot = wallFacingYaw;

@@ -7,10 +7,11 @@ import dev.ludoista.parcours.client.bridge.HydrostatParkourBridge;
 import dev.ludoista.parcours.client.camera.ParkourCameraController;
 import dev.ludoista.parcours.client.compat.FlashbackParcoursCompat;
 import dev.ludoista.parcours.client.debug.MovementAnalyzer;
-import dev.ludoista.parcours.impact.ParcoursGameRules;
+import dev.ludoista.parcours.registry.ParcoursGameRules;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import dev.ludoista.parcours.client.input.ParkourClientInputController;
 
 public final class ParcoursClient implements ClientModInitializer {
 	@Override

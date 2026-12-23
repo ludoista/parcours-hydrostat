@@ -1,8 +1,8 @@
 package dev.ludoista.hydrostat.client.compat.bettercombat;
 
-import dev.ludoista.hydrostat.client.physics.HydrostatMath;
+import dev.ludoista.hydrostat.client.physics.math.HydrostatMath;
 
-import dev.ludoista.hydrostat.client.physics.GroundedGaitChoreographer;
+import dev.ludoista.hydrostat.client.physics.locomotion.GroundedGaitChoreographer;
 
 /**
  * Pure, zero-allocation math helpers for Better Combat bone masking, two-handed grip invariance,

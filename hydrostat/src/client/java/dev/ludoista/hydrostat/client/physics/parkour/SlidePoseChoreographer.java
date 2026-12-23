@@ -1,8 +1,7 @@
 package dev.ludoista.hydrostat.client.physics.parkour;
 
-import dev.ludoista.hydrostat.client.physics.CriticallyDampedSpring;
-import dev.ludoista.hydrostat.client.physics.HydrostatMath;
-import dev.ludoista.hydrostat.client.physics.ParkourReactiveSolver;
+import dev.ludoista.hydrostat.client.physics.math.CriticallyDampedSpring;
+import dev.ludoista.hydrostat.client.physics.math.HydrostatMath;
 
 /**
  * Zero-allocation biomechanical choreographer for the grounded Figure-4 Baseball Slide pose.

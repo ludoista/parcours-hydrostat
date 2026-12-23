@@ -1,8 +1,8 @@
 package dev.ludoista.parcours.physics;
 
-import dev.ludoista.parcours.bar.CeilingGripAction;
-import dev.ludoista.parcours.bar.PoleAction;
-import dev.ludoista.parcours.impact.ImpactBreachAction;
+import dev.ludoista.parcours.physics.bar.CeilingGripAction;
+import dev.ludoista.parcours.physics.bar.PoleAction;
+import dev.ludoista.parcours.physics.impact.ImpactBreachAction;
 import dev.ludoista.parcours.state.CatState;
 import dev.ludoista.parcours.state.ParkourState;
 import dev.ludoista.parcours.state.Posture;
@@ -11,6 +11,13 @@ import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import dev.ludoista.parcours.physics.ledge.CatAction;
+import dev.ludoista.parcours.physics.vault.DiveVaultAction;
+import dev.ludoista.parcours.physics.ground.RollAction;
+import dev.ludoista.parcours.physics.ground.SlideAction;
+import dev.ludoista.parcours.physics.ground.UnderAction;
+import dev.ludoista.parcours.physics.vault.VaultAction;
+import dev.ludoista.parcours.physics.wall.WallRunAction;
 
 /**
  * Reactive Flow momentum engine and decoupled posture manager.
@@ -111,28 +118,28 @@ public final class FlowMotor {
 		if (state.compactMinTicks > 0) {
 			state.compactMinTicks--;
 		}
-		if (state.stepHeightTicks > 0) {
-			if (player.getY() >= state.obstacleTopY - 0.05) {
-				state.stepHeightTicks = 0;
-				state.tempStepHeight = 0.0f;
+		if (state.vault.stepHeightTicks > 0) {
+			if (player.getY() >= state.vault.obstacleTopY - 0.05) {
+				state.vault.stepHeightTicks = 0;
+				state.vault.tempStepHeight = 0.0f;
 			} else {
-				state.stepHeightTicks--;
-				if (state.stepHeightTicks == 0) {
-					state.tempStepHeight = 0.0f;
+				state.vault.stepHeightTicks--;
+				if (state.vault.stepHeightTicks == 0) {
+					state.vault.tempStepHeight = 0.0f;
 				}
 			}
 		}
-		if (state.suppressJumpTicks > 0) {
-			state.suppressJumpTicks--;
+		if (state.vault.suppressJumpTicks > 0) {
+			state.vault.suppressJumpTicks--;
 		}
-		if (state.catCooldownTicks > 0) {
-			state.catCooldownTicks--;
+		if (state.cat.cooldownTicks > 0) {
+			state.cat.cooldownTicks--;
 		}
-		if (state.catIgnoreWallTicks > 0) {
-			state.catIgnoreWallTicks--;
+		if (state.cat.ignoreWallTicks > 0) {
+			state.cat.ignoreWallTicks--;
 		}
-		if (state.wallKickCooldownTicks > 0) {
-			state.wallKickCooldownTicks--;
+		if (state.wallKick.cooldownTicks > 0) {
+			state.wallKick.cooldownTicks--;
 		}
 		if (state.slide.cooldownTicks > 0) {
 			state.slide.cooldownTicks--;
@@ -225,15 +232,15 @@ public final class FlowMotor {
 				WallRunAction.stopWallRun(player, state);
 			}
 		}
-		if (state.vaultCooldownTicks > 0) {
-			state.vaultCooldownTicks--;
+		if (state.vault.vaultCooldownTicks > 0) {
+			state.vault.vaultCooldownTicks--;
 		}
-		if (state.vaultActiveTicks > 0) {
-			state.vaultActiveTicks--;
-			if (state.vaultActiveTicks == 0) {
-				state.activeVaultType = dev.ludoista.parcours.state.VaultType.NONE;
-				state.kongPushPending = false;
-				state.vaultEffortEligible = false;
+		if (state.vault.vaultActiveTicks > 0) {
+			state.vault.vaultActiveTicks--;
+			if (state.vault.vaultActiveTicks == 0) {
+				state.vault.activeVaultType = dev.ludoista.parcours.state.VaultType.NONE;
+				state.vault.kongPushPending = false;
+				state.vault.vaultEffortEligible = false;
 				state.syncDirty = true;
 			}
 		}
@@ -326,7 +333,7 @@ public final class FlowMotor {
 			}
 		} else if (player.isSprinting() && !player.isCrouching() && blocksPerSec > 2.2f) {
 			// Frontal collision outside vault window reduces flow gently without harsh snapping
-			if (player.horizontalCollision && !player.minorHorizontalCollision && state.vaultActiveTicks == 0 && state.stepHeightTicks == 0) {
+			if (player.horizontalCollision && !player.minorHorizontalCollision && state.vault.vaultActiveTicks == 0 && state.vault.stepHeightTicks == 0) {
 				state.flow = Math.max(0.0f, state.flow * 0.78f - 0.04f);
 			} else if (state.flow > 1.0f) {
 				state.flow = stepOverflowDecay(state.flow, false, overflowDecayScale);
@@ -360,8 +367,8 @@ public final class FlowMotor {
 				|| state.rollUnder.rollActive
 				|| state.rollUnder.underActive
 				|| state.dive.active
-				|| state.vaultActiveTicks > 0
-				|| state.catState != CatState.NONE;
+				|| state.vault.vaultActiveTicks > 0
+				|| state.cat.state != CatState.NONE;
 			boolean forceRestore = player.isSpectator() || player.isPassenger();
 			if (forceRestore) {
 				state.posture = Posture.STANDING;
@@ -403,7 +410,7 @@ public final class FlowMotor {
 			CeilingGripAction.beforeTravelInAir(player, state);
 		} else if (state.wallRun.active) {
 			WallRunAction.beforeTravelInAir(player, state);
-		} else if (state.catState == dev.ludoista.parcours.state.CatState.NONE) {
+		} else if (state.cat.state == dev.ludoista.parcours.state.CatState.NONE) {
 			SlideAction.beforeTravelInAir(player, state);
 			RollAction.beforeTravelInAir(player, state);
 			UnderAction.beforeTravelInAir(player, state);
@@ -439,7 +446,7 @@ public final class FlowMotor {
 		}
 
 		CatAction.afterTravelInAir(player, state);
-		if (state.catState != dev.ludoista.parcours.state.CatState.NONE) {
+		if (state.cat.state != dev.ludoista.parcours.state.CatState.NONE) {
 			state.wasOnGround = false;
 			return;
 		}
@@ -478,9 +485,9 @@ public final class FlowMotor {
 
 		// Check if a vault stepUp just lifted the player onto the obstacle
 		VaultAction.onPostMoveStepCheck(player, state);
-		if (state.stepHeightTicks > 0 && player.getY() >= state.obstacleTopY - 0.05) {
-			state.stepHeightTicks = 0;
-			state.tempStepHeight = 0.0f;
+		if (state.vault.stepHeightTicks > 0 && player.getY() >= state.vault.obstacleTopY - 0.05) {
+			state.vault.stepHeightTicks = 0;
+			state.vault.tempStepHeight = 0.0f;
 		}
 
 		boolean nowOnGround = player.onGround();
@@ -504,18 +511,18 @@ public final class FlowMotor {
 		// Track airborne post-vault state (foundation for future Kong-to-Pre precision landings)
 		// and reset airborne Wall Kick counters on landing
 		if (nowOnGround) {
-			state.airborneFromVault = false;
-			state.vaultAirTicks = 0;
-			state.wallKickCount = 0;
-			state.lastWallKickNormalX = 0.0f;
-			state.lastWallKickNormalZ = 0.0f;
+			state.vault.airborneFromVault = false;
+			state.vault.vaultAirTicks = 0;
+			state.wallKick.count = 0;
+			state.wallKick.lastNormalX = 0.0f;
+			state.wallKick.lastNormalZ = 0.0f;
 			state.wallRun.resetAirborneHistory();
 		} else {
-			if (state.vaultStepConsumed && state.passThrough && state.vaultActiveTicks > 0) {
-				state.airborneFromVault = true;
+			if (state.vault.vaultStepConsumed && state.vault.passThrough && state.vault.vaultActiveTicks > 0) {
+				state.vault.airborneFromVault = true;
 			}
-			if (state.airborneFromVault) {
-				state.vaultAirTicks++;
+			if (state.vault.airborneFromVault) {
+				state.vault.vaultAirTicks++;
 			}
 		}
 
@@ -621,8 +628,8 @@ public final class FlowMotor {
 	 */
 	public static boolean isMoveValidationRelaxed(ParkourState state) {
 		return state.moveValidationGraceTicks > 0
-			|| state.vaultActiveTicks > 0
-			|| state.catState != CatState.NONE
+			|| state.vault.vaultActiveTicks > 0
+			|| state.cat.state != CatState.NONE
 			|| state.slide.active
 			|| state.rollUnder.underActive
 			|| state.rollUnder.rollActive

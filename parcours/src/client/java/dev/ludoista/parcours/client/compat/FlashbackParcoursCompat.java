@@ -3,9 +3,9 @@ package dev.ludoista.parcours.client.compat;
 import dev.ludoista.parcours.ParcoursMod;
 import dev.ludoista.parcours.network.ParkourManeuverSyncPayload;
 import dev.ludoista.parcours.network.ParkourStateSyncPayload;
-import dev.ludoista.parcours.physics.DiveVaultAction;
-import dev.ludoista.parcours.physics.UnderAction;
-import dev.ludoista.parcours.physics.WallRunAction;
+import dev.ludoista.parcours.physics.vault.DiveVaultAction;
+import dev.ludoista.parcours.physics.ground.UnderAction;
+import dev.ludoista.parcours.physics.wall.WallRunAction;
 import dev.ludoista.parcours.state.CatState;
 import dev.ludoista.parcours.state.ParkourMode;
 import dev.ludoista.parcours.state.ParkourState;
@@ -195,12 +195,12 @@ public final class FlashbackParcoursCompat {
 			lastRecordedManeuverMode = currentMode;
 		}
 
-		boolean inCat = state.catState != CatState.NONE;
-		boolean vaultActive = state.vaultActiveTicks > 0 && !inCat && state.activeVaultType != VaultType.NONE;
-		int vaultTypeOrd = vaultActive ? state.activeVaultType.ordinal() : 0;
-		int catStateOrd = state.catState.ordinal();
+		boolean inCat = state.cat.state != CatState.NONE;
+		boolean vaultActive = state.vault.vaultActiveTicks > 0 && !inCat && state.vault.activeVaultType != VaultType.NONE;
+		int vaultTypeOrd = vaultActive ? state.vault.activeVaultType.ordinal() : 0;
+		int catStateOrd = state.cat.state.ordinal();
 		boolean compact = state.posture == Posture.COMPACT;
-		float traverseSpeed = state.catState == CatState.HANGING ? state.catTraverseSpeed : 0.0f;
+		float traverseSpeed = state.cat.state == CatState.HANGING ? state.cat.traverseSpeed : 0.0f;
 
 		ticksSinceStateWrite++;
 		boolean stateChanged = newSession
@@ -240,15 +240,15 @@ public final class FlashbackParcoursCompat {
 		lastRecordedPlayerId = player.getId();
 		writePayload(recorder, buildStatePayload(player, state, stepUpDeltaY, wallKickEvent));
 
-		boolean inCat = state.catState != CatState.NONE;
-		boolean vaultActive = state.vaultActiveTicks > 0 && !inCat && state.activeVaultType != VaultType.NONE;
+		boolean inCat = state.cat.state != CatState.NONE;
+		boolean vaultActive = state.vault.vaultActiveTicks > 0 && !inCat && state.vault.activeVaultType != VaultType.NONE;
 		updateRecordedStateCache(
 			state,
 			state.posture == Posture.COMPACT,
 			vaultActive,
-			vaultActive ? state.activeVaultType.ordinal() : 0,
-			state.catState.ordinal(),
-			state.catState == CatState.HANGING ? state.catTraverseSpeed : 0.0f
+			vaultActive ? state.vault.activeVaultType.ordinal() : 0,
+			state.cat.state.ordinal(),
+			state.cat.state == CatState.HANGING ? state.cat.traverseSpeed : 0.0f
 		);
 	}
 
@@ -345,36 +345,36 @@ public final class FlashbackParcoursCompat {
 		float stepDelta,
 		boolean wallKickEvt
 	) {
-		boolean inCat = state.catState != CatState.NONE;
-		boolean vaultActive = state.vaultActiveTicks > 0 && !inCat && state.activeVaultType != VaultType.NONE;
-		double syncAnchorX = wallKickEvt ? state.wallKickContactX : (inCat ? state.ledgeAnchorX : state.anchorX);
-		double syncAnchorY = wallKickEvt ? state.wallKickContactY : (inCat ? state.ledgeAnchorY : state.anchorY);
-		double syncAnchorZ = wallKickEvt ? state.wallKickContactZ : (inCat ? state.ledgeAnchorZ : state.anchorZ);
-		double syncTopY = inCat ? state.ledgeTopY : state.obstacleTopY;
-		float syncNormalX = wallKickEvt ? state.lastWallKickNormalX : (inCat ? state.catWallNormalX : state.faceNormalX);
-		float syncNormalZ = wallKickEvt ? state.lastWallKickNormalZ : (inCat ? state.catWallNormalZ : state.faceNormalZ);
+		boolean inCat = state.cat.state != CatState.NONE;
+		boolean vaultActive = state.vault.vaultActiveTicks > 0 && !inCat && state.vault.activeVaultType != VaultType.NONE;
+		double syncAnchorX = wallKickEvt ? state.wallKick.contactX : (inCat ? state.cat.ledgeAnchorX : state.vault.anchorX);
+		double syncAnchorY = wallKickEvt ? state.wallKick.contactY : (inCat ? state.cat.ledgeAnchorY : state.vault.anchorY);
+		double syncAnchorZ = wallKickEvt ? state.wallKick.contactZ : (inCat ? state.cat.ledgeAnchorZ : state.vault.anchorZ);
+		double syncTopY = inCat ? state.cat.ledgeTopY : state.vault.obstacleTopY;
+		float syncNormalX = wallKickEvt ? state.wallKick.lastNormalX : (inCat ? state.cat.wallNormalX : state.vault.faceNormalX);
+		float syncNormalZ = wallKickEvt ? state.wallKick.lastNormalZ : (inCat ? state.cat.wallNormalZ : state.vault.faceNormalZ);
 
 		return new ParkourStateSyncPayload(
 			player.getId(),
 			state.flow,
 			state.posture == Posture.COMPACT,
 			vaultActive,
-			(byte) (vaultActive ? state.activeVaultType.ordinal() : 0),
-			(byte) state.handSide,
+			(byte) (vaultActive ? state.vault.activeVaultType.ordinal() : 0),
+			(byte) state.vault.handSide,
 			syncAnchorX,
 			syncAnchorY,
 			syncAnchorZ,
 			syncTopY,
-			state.passThrough,
+			state.vault.passThrough,
 			syncNormalX,
 			syncNormalZ,
 			stepDelta,
-			(byte) state.catState.ordinal(),
-			state.catImpactIntensity,
-			inCat ? state.catTraverseSpeed : 0.0f,
-			inCat ? state.catTraverseDistance : 0.0f,
+			(byte) state.cat.state.ordinal(),
+			state.cat.impactIntensity,
+			inCat ? state.cat.traverseSpeed : 0.0f,
+			inCat ? state.cat.traverseDistance : 0.0f,
 			wallKickEvt,
-			(byte) state.wallKickLegSide
+			(byte) state.wallKick.legSide
 		);
 	}
 

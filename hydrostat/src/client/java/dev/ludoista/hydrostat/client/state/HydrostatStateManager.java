@@ -2,7 +2,7 @@ package dev.ludoista.hydrostat.client.state;
 
 import dev.ludoista.hydrostat.client.HydrostatClient;
 import dev.ludoista.hydrostat.client.compat.flashback.FlashbackHydrostatCompat;
-import dev.ludoista.hydrostat.client.physics.MuscleJoint;
+import dev.ludoista.hydrostat.client.physics.math.MuscleJoint;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectIterator;

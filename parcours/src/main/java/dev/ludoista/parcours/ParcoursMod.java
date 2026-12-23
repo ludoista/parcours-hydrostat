@@ -2,7 +2,7 @@ package dev.ludoista.parcours;
 
 import dev.ludoista.hydrostat.api.HydrostatApi;
 import dev.ludoista.hydrostat.api.HydrostatProvider;
-import dev.ludoista.parcours.impact.ParcoursGameRules;
+import dev.ludoista.parcours.registry.ParcoursGameRules;
 import dev.ludoista.parcours.network.ParcoursNetworking;
 import net.fabricmc.api.ModInitializer;
 import org.slf4j.Logger;

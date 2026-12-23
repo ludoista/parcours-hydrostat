@@ -3,7 +3,7 @@ package dev.ludoista.hydrostat.client.compat.bettercombat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.ludoista.hydrostat.client.physics.GroundedGaitChoreographer;
+import dev.ludoista.hydrostat.client.physics.locomotion.GroundedGaitChoreographer;
 import net.minecraft.util.Mth;
 import org.junit.jupiter.api.Test;
 

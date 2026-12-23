@@ -1,6 +1,5 @@
 package dev.ludoista.hydrostat.client.physics.parkour;
 
-import dev.ludoista.hydrostat.client.physics.ParkourReactiveSolver;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;

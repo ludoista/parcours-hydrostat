@@ -4,7 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import dev.ludoista.hydrostat.api.HydrostatApi;
 import dev.ludoista.hydrostat.api.HydrostatProvider;
 import dev.ludoista.parcours.ParcoursMod;
-import dev.ludoista.parcours.bar.ParcoursBlockTags;
+import dev.ludoista.parcours.registry.ParcoursBlockTags;
 import dev.ludoista.parcours.physics.FlowMotor;
 import dev.ludoista.parcours.state.CatState;
 import dev.ludoista.parcours.state.ParkourActor;
@@ -264,7 +264,7 @@ public final class MovementAnalyzer {
 			Double.isInfinite(headroom) ? 99.0 : headroom,
 			moveVec.y, moveVec.x, jump, shift, sprint,
 			state.activeMode, state.posture, state.flow,
-			state.compactMinTicks, state.coyoteTicks, state.tempStepHeight, state.stepHeightTicks, state.suppressJumpTicks
+			state.compactMinTicks, state.coyoteTicks, state.vault.tempStepHeight, state.vault.stepHeightTicks, state.vault.suppressJumpTicks
 		));
 
 		// 3. Modular active maneuver sub-blocks (only prints active / non-idle subsystems)
@@ -387,8 +387,8 @@ public final class MovementAnalyzer {
 		boolean cellChanged = bx != lastGridBx || by != lastGridBy || bz != lastGridBz;
 		boolean modeChanged = state.activeMode != lastGridMode;
 		boolean interestingEnv = state.activeMode != ParkourMode.NONE
-			|| state.catState != CatState.NONE
-			|| state.vaultActiveTicks > 0
+			|| state.cat.state != CatState.NONE
+			|| state.vault.vaultActiveTicks > 0
 			|| PROBES.poleHit || PROBES.ceilingHit || PROBES.diveHit || PROBES.underHit
 			|| aabbClipped || visClip || tickAnomaly;
 		if (interestingEnv && (cellChanged || modeChanged || aabbClipped || visClip || tickAnomaly)) {
@@ -410,8 +410,8 @@ public final class MovementAnalyzer {
 		prevMode = state.activeMode;
 		prevPosture = state.posture;
 		prevEntityPose = player.getPose();
-		prevCatState = state.catState;
-		prevVaultType = state.activeVaultType;
+		prevCatState = state.cat.state;
+		prevVaultType = state.vault.activeVaultType;
 		prevBarSub = barSub;
 		prevInertActive = inertActive;
 
@@ -450,11 +450,11 @@ public final class MovementAnalyzer {
 		if (entityPose != prevEntityPose) {
 			appendTrans("pose", prevEntityPose.name(), entityPose.name());
 		}
-		if (state.catState != prevCatState) {
-			appendTrans("cat", prevCatState.name(), state.catState.name());
+		if (state.cat.state != prevCatState) {
+			appendTrans("cat", prevCatState.name(), state.cat.state.name());
 		}
-		if (state.activeVaultType != prevVaultType) {
-			appendTrans("vault", prevVaultType.name(), state.activeVaultType.name());
+		if (state.vault.activeVaultType != prevVaultType) {
+			appendTrans("vault", prevVaultType.name(), state.vault.activeVaultType.name());
 		}
 		if (!barSub.equals(prevBarSub)) {
 			appendTrans("bar", prevBarSub, barSub);
@@ -511,23 +511,23 @@ public final class MovementAnalyzer {
 				state.rollUnder.rollFromDive, state.rollUnder.rollArmedTicks
 			));
 		}
-		if (state.vaultActiveTicks > 0 || state.airborneFromVault) {
+		if (state.vault.vaultActiveTicks > 0 || state.vault.airborneFromVault) {
 			appendSubSep();
 			SUB_SB.append(String.format(
 				Locale.ROOT,
 				"vault=(type=%s/%dt hand=%d topY=%.2f pt=%s air=%s/%dt eff=%s/%s)",
-				state.activeVaultType, state.vaultActiveTicks, state.handSide, state.obstacleTopY,
-				state.passThrough, state.airborneFromVault, state.vaultAirTicks,
-				state.vaultEffortEligible, state.vaultEffortApplied
+				state.vault.activeVaultType, state.vault.vaultActiveTicks, state.vault.handSide, state.vault.obstacleTopY,
+				state.vault.passThrough, state.vault.airborneFromVault, state.vault.vaultAirTicks,
+				state.vault.vaultEffortEligible, state.vault.vaultEffortApplied
 			));
 		}
-		if (state.catState != CatState.NONE || state.catCooldownTicks > 0) {
+		if (state.cat.state != CatState.NONE || state.cat.cooldownTicks > 0) {
 			appendSubSep();
 			SUB_SB.append(String.format(
 				Locale.ROOT,
 				"cat=(%s climbT=%d trav=%.2f corner=%s cd=%d n=(%.1f,%.1f))",
-				state.catState, state.catClimbTicks, state.catTraverseSpeed, state.catCornerTurning,
-				state.catCooldownTicks, state.catWallNormalX, state.catWallNormalZ
+				state.cat.state, state.cat.climbTicks, state.cat.traverseSpeed, state.cat.corner.turning,
+				state.cat.cooldownTicks, state.cat.wallNormalX, state.cat.wallNormalZ
 			));
 		}
 		if (state.wallRun.active || state.wallRun.cooldownTicks > 0) {

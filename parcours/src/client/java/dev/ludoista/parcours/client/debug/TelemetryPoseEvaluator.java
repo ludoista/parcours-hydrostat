@@ -162,17 +162,17 @@ final class TelemetryPoseEvaluator {
 			this.activeAnchorLabel = "CEILING_GRIP";
 			this.rightHandAnchorErr = Math.abs(this.handRY - state.bar.ceilingGripY);
 			this.leftHandAnchorErr = Math.abs(this.handLY - state.bar.ceilingGripY);
-		} else if (state.catState != CatState.NONE) {
-			this.activeAnchorLabel = "CAT_" + state.catState;
-			this.rightHandAnchorErr = dist3(this.handRX, this.handRY, this.handRZ, state.ledgeAnchorX, state.ledgeAnchorY, state.ledgeAnchorZ);
-			this.leftHandAnchorErr = dist3(this.handLX, this.handLY, this.handLZ, state.ledgeAnchorX, state.ledgeAnchorY, state.ledgeAnchorZ);
-		} else if (state.vaultActiveTicks > 0 && state.activeVaultType != VaultType.NONE) {
-			this.activeAnchorLabel = "VAULT_" + state.activeVaultType;
-			if (state.handSide >= 0) {
-				this.rightHandAnchorErr = dist3(this.handRX, this.handRY, this.handRZ, state.anchorX, state.anchorY, state.anchorZ);
+		} else if (state.cat.state != CatState.NONE) {
+			this.activeAnchorLabel = "CAT_" + state.cat.state;
+			this.rightHandAnchorErr = dist3(this.handRX, this.handRY, this.handRZ, state.cat.ledgeAnchorX, state.cat.ledgeAnchorY, state.cat.ledgeAnchorZ);
+			this.leftHandAnchorErr = dist3(this.handLX, this.handLY, this.handLZ, state.cat.ledgeAnchorX, state.cat.ledgeAnchorY, state.cat.ledgeAnchorZ);
+		} else if (state.vault.vaultActiveTicks > 0 && state.vault.activeVaultType != VaultType.NONE) {
+			this.activeAnchorLabel = "VAULT_" + state.vault.activeVaultType;
+			if (state.vault.handSide >= 0) {
+				this.rightHandAnchorErr = dist3(this.handRX, this.handRY, this.handRZ, state.vault.anchorX, state.vault.anchorY, state.vault.anchorZ);
 			}
-			if (state.handSide <= 0) {
-				this.leftHandAnchorErr = dist3(this.handLX, this.handLY, this.handLZ, state.anchorX, state.anchorY, state.anchorZ);
+			if (state.vault.handSide <= 0) {
+				this.leftHandAnchorErr = dist3(this.handLX, this.handLY, this.handLZ, state.vault.anchorX, state.vault.anchorY, state.vault.anchorZ);
 			}
 		}
 	}

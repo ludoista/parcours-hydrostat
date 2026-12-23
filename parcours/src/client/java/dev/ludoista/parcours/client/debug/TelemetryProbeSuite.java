@@ -1,12 +1,12 @@
 package dev.ludoista.parcours.client.debug;
 
-import dev.ludoista.parcours.bar.CeilingGripProbe;
-import dev.ludoista.parcours.bar.PoleProbe;
-import dev.ludoista.parcours.physics.DiveVaultProbe;
-import dev.ludoista.parcours.physics.LedgeProbe;
-import dev.ludoista.parcours.physics.ObstacleProbe;
-import dev.ludoista.parcours.physics.UnderApertureProbe;
-import dev.ludoista.parcours.physics.WallRunProbe;
+import dev.ludoista.parcours.physics.bar.CeilingGripProbe;
+import dev.ludoista.parcours.physics.bar.PoleProbe;
+import dev.ludoista.parcours.physics.vault.DiveVaultProbe;
+import dev.ludoista.parcours.physics.ledge.LedgeProbe;
+import dev.ludoista.parcours.physics.vault.ObstacleProbe;
+import dev.ludoista.parcours.physics.ground.UnderApertureProbe;
+import dev.ludoista.parcours.physics.wall.WallRunProbe;
 import dev.ludoista.parcours.state.ParkourState;
 import java.util.Locale;
 import net.minecraft.client.player.LocalPlayer;
@@ -51,12 +51,12 @@ final class TelemetryProbeSuite {
 		this.poleHit = PoleProbe.probe(level, px, py, pz, bodyH, airborneAboveGround, this.pole);
 		this.ceilingHit = CeilingGripProbe.probe(level, px, py, pz, bodyH, this.ceiling);
 		this.obstacleHit = ObstacleProbe.probe(
-			level, px, py, pz, dirX, dirZ, state.nextHandSide,
+			level, px, py, pz, dirX, dirZ, state.vault.nextHandSide,
 			player.isSprinting(), state.currentHorizontalSpeed, state.flow, this.obstacle
 		);
 		this.ledgeHit = !player.onGround() && LedgeProbe.probe(
 			level, px, py, pz, dirX, dirZ, vel.y, false,
-			state.airborneFromVault, state.vaultAirTicks, state.catCooldownTicks, this.ledge
+			state.vault.airborneFromVault, state.vault.vaultAirTicks, state.cat.cooldownTicks, this.ledge
 		);
 		this.wallRunHit = !player.onGround() && WallRunProbe.probe(
 			level, px, py, pz, dirX, dirZ,

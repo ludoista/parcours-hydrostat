@@ -4,7 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
 import dev.ludoista.hydrostat.client.HydrostatClient;
-import dev.ludoista.hydrostat.client.physics.HydrostatMath;
+import dev.ludoista.hydrostat.client.physics.math.HydrostatMath;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;

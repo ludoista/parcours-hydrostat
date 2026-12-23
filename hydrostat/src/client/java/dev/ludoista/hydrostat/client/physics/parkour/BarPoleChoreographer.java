@@ -1,10 +1,9 @@
 package dev.ludoista.hydrostat.client.physics.parkour;
 
-import dev.ludoista.hydrostat.client.physics.ClimbPoseHelper;
-import dev.ludoista.hydrostat.client.physics.CriticallyDampedSpring;
-import dev.ludoista.hydrostat.client.physics.GroundedGaitChoreographer;
-import dev.ludoista.hydrostat.client.physics.HydrostatMath;
-import dev.ludoista.hydrostat.client.physics.ParkourReactiveSolver;
+import dev.ludoista.hydrostat.client.physics.locomotion.ClimbPoseHelper;
+import dev.ludoista.hydrostat.client.physics.math.CriticallyDampedSpring;
+import dev.ludoista.hydrostat.client.physics.locomotion.GroundedGaitChoreographer;
+import dev.ludoista.hydrostat.client.physics.math.HydrostatMath;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
